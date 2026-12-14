@@ -1,4 +1,4 @@
-# Mon carnet — version 1.0
+# Joy — version 1.0
 
 Application personnelle, statique, sans dépendance de serveur ni compte. Budget, épargne, tâches et planning en français.
 

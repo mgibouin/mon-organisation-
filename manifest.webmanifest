@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Mon carnet",
-  "short_name": "Mon carnet",
+  "name": "Joy",
+  "short_name": "Joy",
   "description": "Budget, épargne, tâches et planning personnel.",
   "lang": "fr",
   "start_url": "./",
@@ -10,7 +10,17 @@
   "background_color": "#faeef1",
   "theme_color": "#faeef1",
   "icons": [
-    {"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
-    {"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
   ]
 }
