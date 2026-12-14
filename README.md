@@ -24,3 +24,7 @@ Aucune compilation. Pour tester localement le service worker :
 Puis ouvrir http://localhost:8000.
 
 Après changement du service worker ou des fichiers statiques, incrémenter CACHE dans sw.js.
+
+## Version 1.1
+
+Navigation horizontale sur ordinateur, barre inférieure sur mobile, icônes intégrées sans dépendance externe. Le terme « budgets par catégorie » désigne les plafonds mensuels facultatifs. L'épargne est organisée en trois catégories : Trade Republic, La Poste et Mes livrets. Chaque compte peut être suivi avec ou sans objectif chiffré. Les anciens objectifs sont conservés ; la catégorie est déduite de leur nom si possible, puis modifiable. Les fichiers de sauvegarde existants restent compatibles.
