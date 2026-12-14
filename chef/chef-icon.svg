@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Icône Chef">
+<defs>
+ <linearGradient id="base" x2="1" y2="1"><stop stop-color="#F4A814"/><stop offset=".48" stop-color="#F8C744"/><stop offset="1" stop-color="#F5BC53"/></linearGradient>
+ <radialGradient id="glow" cx="98%" cy="5%" r="94%"><stop stop-color="#FFF1A3" stop-opacity=".91"/><stop offset="1" stop-color="#FFEC9B" stop-opacity="0"/></radialGradient>
+ <radialGradient id="warm" cx="0%" cy="100%" r="82%"><stop stop-color="#FFE7A3" stop-opacity=".85"/><stop offset="1" stop-color="#FFE3A0" stop-opacity="0"/></radialGradient>
+ <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFFFFF"/><stop offset=".48" stop-color="#FFFBE5"/><stop offset="1" stop-color="#FCE4A4"/></linearGradient>
+ <linearGradient id="fold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#DFA743" stop-opacity=".55"/><stop offset="1" stop-color="#FFF8D6" stop-opacity=".05"/></linearGradient>
+ <filter id="shadow" x="-35%" y="-35%" width="180%" height="180%"><feGaussianBlur stdDeviation="9"/></filter>
+</defs>
+<rect width="512" height="512" fill="url(#base)"/>
+<rect width="512" height="512" fill="url(#glow)"/>
+<rect width="512" height="512" fill="url(#warm)"/>
+<g transform="rotate(-12 205 256)">
+ <path d="M139 102Q132 102 132 112V183Q132 221 171 233V382Q171 404 193 404H207Q230 404 230 382V233Q268 221 268 183V112Q268 102 258 102H245Q235 102 235 112V177H215V112Q215 102 205 102H194Q184 102 184 112V177H164V112Q164 102 154 102Z" fill="#99610B" opacity=".23" filter="url(#shadow)" transform="translate(0 11)"/>
+ <path d="M139 102Q132 102 132 112V183Q132 221 171 233V382Q171 404 193 404H207Q230 404 230 382V233Q268 221 268 183V112Q268 102 258 102H245Q235 102 235 112V177H215V112Q215 102 205 102H194Q184 102 184 112V177H164V112Q164 102 154 102Z" fill="url(#metal)" stroke="#FFF9DF" stroke-width="1.5"/>
+ <path d="M230 233L171 255V382Q171 404 193 404H207Q230 404 230 382Z" fill="url(#fold)"/>
+</g>
+<g transform="rotate(10 327 256)">
+ <path d="M346 100Q291 115 289 178L285 252Q285 270 304 273H318V383Q318 404 338 404H349Q370 404 370 383V118Q370 94 346 100Z" fill="#99610B" opacity=".23" filter="url(#shadow)" transform="translate(0 11)"/>
+ <path d="M346 100Q291 115 289 178L285 252Q285 270 304 273H318V383Q318 404 338 404H349Q370 404 370 383V118Q370 94 346 100Z" fill="url(#metal)" stroke="#FFF9E6" stroke-width="1.5"/>
+ <path d="M370 253L318 273V383Q318 404 338 404H349Q370 404 370 383Z" fill="url(#fold)"/>
+</g>
+</svg>

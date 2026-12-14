@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fcf7e9"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Chef"><meta name="application-name" content="Chef">
+<link rel="manifest" href="./manifest.webmanifest"><link rel="icon" type="image/png" sizes="32x32" href="./favicon.png"><link rel="icon" type="image/svg+xml" href="./chef-icon.svg"><link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+<link rel="stylesheet" href="./style.css"><title>Chef — Mes repas, mes courses</title>
+</head>
+<body>
+<header class="app-header"><div class="topbar"><button class="brand" data-action="nav" data-page="week" aria-label="Chef, accueil"><img src="./chef-icon.svg" width="40" height="40" alt=""><span>Chef<span class="brand-dot">.</span></span></button><nav class="desktop-nav" id="desktop-nav" aria-label="Navigation principale"></nav><div class="top-actions"><span class="local-status"><span></span> Mes données sur cet appareil</span><button class="icon-btn settings-btn" id="settings-btn" data-action="nav" data-page="settings" aria-label="Paramètres"></button></div></div></header>
+<main id="main"></main>
+<nav class="mobile-nav" id="mobile-nav" aria-label="Navigation mobile"></nav>
+<dialog id="dialog"></dialog><div class="toast" id="toast" role="status" aria-live="polite"></div><input id="restore" type="file" accept="application/json,.json" hidden>
+<script src="./recipes.js"></script><script src="./app.js"></script>
+</body></html>

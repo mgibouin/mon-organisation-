@@ -1,5 +1,5 @@
-const CACHE = 'mon-carnet-2026-v5';
-const ASSETS = ['./','./index.html','./manifest.webmanifest?v=2','./icon-192.png?v=2','./icon-512.png?v=2','./joy-icon.svg?v=2'];
+const CACHE = 'mon-carnet-2026-v6';
+const ASSETS = ['./','./index.html','./manifest.webmanifest?v=3','./apple-touch-icon-joy-v3.png','./apple-touch-icon.png','./joy-favicon-v3.png','./joy-app-192-v3.png','./joy-app-512-v3.png','./joy-icon.svg?v=2'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
@@ -8,7 +8,7 @@ self.addEventListener('activate', event => {
 });
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if(request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
+  if(request.method !== 'GET' || !request.url.startsWith(self.registration.scope) || request.url.startsWith(new URL('chef/',self.registration.scope).href)) return;
   if(request.mode === 'navigate') {
     event.respondWith(fetch(request).then(response => {
       if(response.ok) {

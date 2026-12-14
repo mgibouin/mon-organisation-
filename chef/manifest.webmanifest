@@ -1,0 +1,16 @@
+{
+  "name":"Chef",
+  "short_name":"Chef",
+  "description":"Mes courses, mon stock, mes recettes et mon menu de la semaine.",
+  "id":"./",
+  "start_url":"./",
+  "scope":"./",
+  "lang":"fr",
+  "display":"standalone",
+  "background_color":"#fcf7e9",
+  "theme_color":"#fcf7e9",
+  "icons":[
+    {"src":"chef-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"chef-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}
