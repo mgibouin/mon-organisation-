@@ -17,3 +17,84 @@
 .check-option{display:flex;align-items:flex-start;gap:10px;padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:#fcf8ed}.check-option input{width:19px;height:19px;flex:none;margin-top:3px}.check-option strong,.check-option small{display:block}
 .recipe-card-top-actions{display:flex;gap:7px}.notebook-btn{border:0;background:#ffffff78;color:#876722}.notebook-btn.active{background:#fffaf0;color:#86651c}.notebook-btn.active svg{fill:#dfbb54;stroke:#946d1b}.recipe-card-actions{display:flex;flex-direction:column;gap:7px;margin-top:auto}.recipe-card-actions .btn{width:100%}.side-note .btn+.btn{margin-top:7px}
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding-inline:5px}.mobile-nav .nav-button{font-size:10px;padding-inline:1px}.mobile-nav .nav-icon{width:21px;height:21px}.hero-actions{margin-top:14px}.hero .hero-actions .btn{margin-top:0}.atelier-mode-grid{grid-template-columns:1fr;gap:9px;margin-bottom:13px}.atelier-mode{padding:15px;gap:11px;border-radius:17px}.atelier-mode strong{font-size:20px}.atelier-mode small{font-size:12px}.mode-icon{width:41px;height:41px;border-radius:12px}.mode-icon .nav-icon{width:22px;height:22px}.atelier-form{margin-bottom:14px}.generate-btn{width:100%;min-width:0;justify-self:stretch}.recipe-card-top-actions{gap:4px}.recipe-card-top-actions .icon-btn{width:31px;height:31px;padding:6px}.recipe-card-top-actions .nav-icon{width:17px;height:17px}.recipe-top .recipe-icon{width:31px;height:31px}.recipe-card-actions .btn{min-height:36px;font-size:12px}}
+
+/* Anti-gaspillage : alerte lisible sur toutes les pages. */
+.expiry-banner{background:#fff0eb;border:1px solid #edc1b6;border-radius:20px;padding:17px 19px;margin-bottom:24px;box-shadow:0 6px 20px #9b413009;color:#8b352c}
+.expiry-banner-top{display:flex;align-items:center;gap:12px}
+.expiry-symbol,.priority-symbol{display:grid;place-items:center;flex:none;width:43px;height:43px;border-radius:13px;background:#a84235;color:#fff4ee}
+.expiry-symbol .nav-icon{width:24px;height:24px}
+.expiry-banner-copy{flex:1;min-width:0}
+.expiry-banner h2{font-size:19px;color:#8b352c;font-weight:720;overflow-wrap:anywhere}
+.expiry-banner p{color:#954b40;font-size:13px;margin-top:3px}
+.btn.expiry-action{color:#8b352c;background:#fff9f5;border:1px solid #e8b3a5;flex:none}
+.btn.expiry-action:hover{background:#fbe2d9}
+.expiry-pills{display:flex;gap:7px;flex-wrap:wrap;margin:13px 0 0 55px}
+.expiry-pill{display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:100%;padding:6px 10px;background:#fff9f5;border:1px solid #f1d0c7;border-radius:9px;font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.expiry-pill span{color:#96473b}.expiry-pill.overdue{background:#f7d8ce;border-color:#e9a99a;color:#792d25}
+.expiry-text{display:block;color:#a04432;font-weight:650;font-size:12px;overflow-wrap:anywhere}
+.expiry-text.overdue{color:#a12727}
+.expiry-detail-list{margin-top:13px}
+.expiry-detail-row{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.expiry-detail-row:last-child{border-bottom:0}.expiry-detail-row small{display:block;margin:3px 0}
+.priority-panel{background:#fffaf0;border-color:#e8c99a;margin-bottom:22px;box-shadow:none}
+.priority-heading{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.priority-symbol{background:#f7dfb4;color:#8d541e}
+.priority-heading h2{font-family:Georgia,serif;font-size:23px;font-weight:400;letter-spacing:-.03em}
+.priority-heading p{font-size:13px;color:var(--muted);margin-top:4px}
+.priority-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:8px}
+.priority-row{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid #ead9b9;border-radius:12px;background:#fffdf7;padding:12px;min-width:0}
+.priority-row.late{background:#fff1ed;border-color:#eabdb1}
+.priority-copy{flex:1;min-width:0;overflow-wrap:anywhere}
+.priority-recipe{font-size:14px;font-weight:700;background:transparent;text-align:left;padding:0;color:var(--ink);white-space:normal;overflow-wrap:anywhere}
+.priority-copy small{display:block;margin:3px 0}
+.priority-reason{font-size:12px;font-weight:650;color:#916016}
+.priority-row.late .priority-reason{color:#a43b30}
+.meal-slot.urgent-slot{border-color:#e4c283;background:#fff9e9}
+.meal-slot.late-slot{border-color:#eab0a5;background:#fff1ed}
+.slot-expiry,.expiry-badge{display:flex;align-items:flex-start;gap:5px;font-weight:650;font-size:11px;color:#9b4e24;overflow-wrap:anywhere}
+.slot-expiry .nav-icon,.expiry-badge .nav-icon{width:14px;height:14px;flex:none}
+.late-slot .slot-expiry{color:#a7392d}
+.expiry-badge{padding:7px 8px;border-radius:8px;background:#fff0df;color:#945020}
+.expiry-badge span{min-width:0}
+
+/* Safari iOS agrandit automatiquement les champs de saisie plus petits que 16 px.
+   Garder le zoom manuel accessible, sans verrouiller l'échelle de la page. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+dialog{max-width:calc(100% - 24px);max-height:calc(100dvh - 26px)}
+.dialog-body,.dialog-head,.dialog-foot{min-width:0;overflow-wrap:anywhere}
+input:not([type=checkbox]):not([type=radio]),select,textarea{min-width:0;max-width:100%;font-size:16px;line-height:1.4}
+input[type=date]{-webkit-appearance:none;appearance:none;min-height:44px;text-align:left}
+input[type=date]::-webkit-date-and-time-value{text-align:left;min-width:0}
+.field select,.field input,.field textarea{min-width:0;max-width:100%}
+@media(max-width:760px){
+ .expiry-banner{padding:13px;margin-bottom:18px;border-radius:16px}
+ .expiry-banner-top{display:grid;grid-template-columns:35px minmax(0,1fr);gap:9px}
+ .expiry-symbol{width:35px;height:35px;border-radius:11px}
+ .expiry-symbol .nav-icon{width:21px;height:21px}
+ .expiry-banner h2{font-size:16px}
+ .expiry-banner p{font-size:12px}
+ .expiry-banner-top .expiry-action{grid-column:2;justify-self:start;min-height:34px;padding:6px 9px;font-size:12px}
+ .expiry-pills{margin:10px 0 0;gap:5px}
+ .expiry-pill{font-size:11px;padding:5px 8px}
+ .priority-heading h2{font-size:21px}
+ .priority-heading p{font-size:12px}
+ .priority-list{grid-template-columns:minmax(0,1fr)}
+ .priority-row{gap:7px;padding:10px}
+ .priority-row .btn{font-size:11px;white-space:normal;min-height:36px}
+ .priority-recipe{font-size:13px}
+ .expiry-badge{font-size:10px}
+ .dialog-head h2{font-size:22px}
+ .ingredient-edit{grid-template-columns:minmax(0,1.5fr) minmax(0,.8fr) minmax(0,1fr) 32px}
+ .ingredient-edit input,.ingredient-edit select{padding:8px 6px}
+ .toolbar input{width:100%;min-width:0}
+ .toolbar select{max-width:100%}
+}
+@media(max-width:420px){
+ .ingredient-edit{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 32px;padding:8px 0;border-bottom:1px solid var(--line)}
+ .ingredient-edit input[name=ing_name]{grid-column:1/-1}
+ .ingredient-edit input[name=ing_qty]{grid-column:1}
+ .ingredient-edit select{grid-column:2}
+ .ingredient-edit .icon-btn{grid-column:3}
+ .dialog-foot .btn{white-space:normal;max-width:100%}
+ .priority-row .btn .nav-icon{display:none}
+}

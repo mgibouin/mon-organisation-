@@ -23,6 +23,16 @@ function addDays(s,n){let d=dateFrom(s);d.setDate(d.getDate()+n);return dateKey(
 function monday(s=dateKey()){let d=dateFrom(s),day=(d.getDay()+6)%7;return addDays(s,-day)}
 function weekLabel(s){let e=addDays(s,6),f=new Intl.DateTimeFormat("fr-FR",{day:"numeric",month:"short"});return f.format(dateFrom(s))+" – "+f.format(dateFrom(e))}
 const dayName=s=>dateFrom(s).toLocaleDateString("fr-FR",{weekday:"long"});
+const EXPIRY_WINDOW=3;
+function validExpiry(s){return typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(dateFrom(s).getTime())&&dateKey(dateFrom(s))===s}
+function expiryDays(s,today=dateKey()){return validExpiry(s)?Math.round((Date.parse(s+"T00:00:00Z")-Date.parse(today+"T00:00:00Z"))/86400000):null}
+function expiryLabel(days){return days<0?"Date dépassée":days===0?"Aujourd’hui":days===1?"Demain":"Dans "+days+" jours"}
+function expiryAlerts(today=dateKey()){return state.pantry.map(p=>({...p,days:expiryDays(p.expiry,today)})).filter(p=>p.days!==null&&p.days<=EXPIRY_WINDOW&&p.qty>0).sort((a,b)=>a.days-b.days||a.name.localeCompare(b.name,"fr"))}
+function soonItems(today=dateKey()){return expiryAlerts(today).filter(p=>p.days>=0)}
+function usableOn(p,day=dateKey()){return !validExpiry(p.expiry)||p.expiry>=day}
+function effectiveDay(day){return day<dateKey()?dateKey():day}
+function shortDay(day){return dateFrom(day).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"})}
+function expiryNames(items){return [...new Set(items.map(p=>p.name))].join(", ")}
 function recipeTitle(id){return getRecipe(id)?.title||"Recette supprimée"}
 function fresh(){return {app:"chef",version:VERSION,shopping:[],pantry:[],favorites:[],savedIds:[...PERSONAL_SEEDS],custom:[],plannedRecipes:[],plans:{},prefs:{servings:2,mealKinds:["lunch","dinner"],maxTime:45,likes:[],avoid:[],staples:true,lunchTypes:[],dinnerTypes:[],favoriteIngredients:[]}}}
 function upgradeState(s){
@@ -53,6 +63,7 @@ const iconPaths={
  plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',left:'<path d="m15 6-6 6 6 6"/>',right:'<path d="m9 6 6 6-6 6"/>',
  check:'<path d="m5 12 4 4L19 6"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',edit:'<path d="m14 5 5 5M4 20l5-1 11-11-5-5L4 14z"/>',trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6"/>',
  heart:'<path d="M20.8 8.5c0-5.3-6.1-6.8-8.8-2.3C9.3 1.7 3.2 3.2 3.2 8.5c0 3.8 5.2 7.8 8.8 11 3.6-3.2 8.8-7.2 8.8-11z"/>',
+ alert:'<path d="M12 8v5m0 4h.01"/><path d="M10.3 4.7 2.8 18A1.5 1.5 0 0 0 4.1 20h15.8a1.5 1.5 0 0 0 1.3-2L13.7 4.7a2 2 0 0 0-3.4 0z"/>',
  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',users:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2c0-3 3-5 6-5s6 2 6 5v2m1-15a3 3 0 0 1 0 6m2 3c2 1 3 2.5 3 4v2"/>',
  spark:'<path d="M12 2c1 6 3 8 9 10-6 2-8 4-9 10-1-6-3-8-9-10 6-2 8-4 9-10z"/>',
  utensils:'<path d="M4 3v6a4 4 0 0 0 8 0V3M8 3v18M20 3c-3 0-5 4-5 8h5m0-8v18"/>',
@@ -83,7 +94,52 @@ function toggleNotebook(id){if(state.custom.some(r=>r.id===id)){toast("Cette cr�
 function mealFormats(kind){return kind==="lunch"?state.prefs.lunchTypes:state.prefs.dinnerTypes}
 function recipeTypeMatch(r,kind){let types=mealFormats(kind);return !types.length||CREATOR.recipeFormats(r).some(x=>types.includes(x))}
 
-function freshStock(){const m=new Map();for(let x of [...state.pantry.filter(x=>!x.expiry||x.expiry>=dateKey()),...state.shopping.filter(x=>x.checked)]){let k=stockKey(x.name,x.unit);m.set(k,(m.get(k)||0)+x.qty*factor(x.unit))}return m}
+function stockLots(){return [...state.pantry.filter(x=>usableOn(x)),...state.shopping.filter(x=>x.checked).map(x=>({...x,expiry:""}))].map(x=>({...x,left:x.qty*factor(x.unit)})).sort((a,b)=>(a.expiry||"9999").localeCompare(b.expiry||"9999"))}
+function stockFromLots(lots,day=dateKey()){const m=new Map();for(let x of lots.filter(x=>x.left>0&&usableOn(x,day))){let k=stockKey(x.name,x.unit);m.set(k,(m.get(k)||0)+x.left)}return m}
+function freshStock(){return stockFromLots(stockLots())}
+function allocateLots(lots,r,servings,day=dateKey()){
+ for(const i of r.ingredients){if(staple(i))continue;let left=adjust(i,r,servings)*factor(i.unit),k=stockKey(i.name,i.unit);for(const p of lots){if(left<1e-6)break;if(p.left<=0||!usableOn(p,day)||stockKey(p.name,p.unit)!==k)continue;let take=Math.min(left,p.left);p.left-=take;left-=take}}
+}
+// A priority suggestion refers to the actual recorded lot (including compatible unit).
+function expiryMatches(r,servings=state.prefs.servings,items=soonItems()){
+ return items.filter(p=>r.ingredients.some(i=>stockKey(i.name,i.unit)===stockKey(p.name,p.unit)&&adjust(i,r,servings)>0));
+}
+function priorityRank(r,servings=state.prefs.servings,items=soonItems()){
+ let hits=expiryMatches(r,servings,items);return hits.length?(EXPIRY_WINDOW+1-Math.min(...hits.map(x=>x.days)))*30+Math.min(hits.length,5)*5:0;
+}
+function plannedExpiryPriorities(slots=weekSlots()){
+ // Reserve each at-risk batch to the earliest compatible unprepared meal, so we
+ // never promise the same quantity to several meals. Later matches are suggestions to move.
+ const items=soonItems().map(p=>({...p,left:p.qty*factor(p.unit)})),result=new Map();
+ if(week<monday())return result;
+ for(const slot of slots){
+  let plan=state.plans[slot.id],r=plan&&getRecipe(plan.recipeId);if(!r||plan.cooked)continue;
+  const hits=[];
+  for(const i of r.ingredients){let left=adjust(i,r,plan.servings)*factor(i.unit);for(const p of items){
+   if(left<=1e-6)break;if(p.left<=1e-6||stockKey(p.name,p.unit)!==stockKey(i.name,i.unit))continue;
+   let take=Math.min(left,p.left);p.left-=take;left-=take;
+   if(!hits.some(x=>x.id===p.id))hits.push(p);
+  }}
+  if(hits.length){const earliest=hits.map(p=>p.expiry).sort()[0];result.set(slot.id,{slot,plan,r,items:hits,earliest,late:effectiveDay(slot.date)>earliest})}
+ }
+ return result;
+}
+function expiryBadge(items){return items.length?'<div class="expiry-badge">'+icon("clock")+'<span>À utiliser : '+h(expiryNames(items))+'</span></div>':""}
+function expiryBanner(){
+ const alerts=expiryAlerts();if(!alerts.length)return "";
+ const overdue=alerts.filter(p=>p.days<0).length,soon=alerts.length-overdue;
+ let title=overdue?overdue+" produit"+(overdue>1?"s":"")+" à date dépassée"+(soon?" · "+soon+" à utiliser bientôt":""):soon+" produit"+(soon>1?"s":"")+" à utiliser bientôt";
+ return '<section class="expiry-banner" role="region" aria-label="Alertes de péremption"><div class="expiry-banner-top"><span class="expiry-symbol">'+icon("alert")+'</span><div class="expiry-banner-copy"><h2>'+h(title)+'</h2><p>'+ (overdue?"Les dates dépassées sont exclues des recettes.":"Pense à les utiliser avant ou à la date renseignée.")+'</p></div>'+button("Voir les alertes","expiry-details","expiry-action",{},"right")+'</div><div class="expiry-pills">'+alerts.slice(0,3).map(p=>'<span class="expiry-pill '+(p.days<0?"overdue":"")+'"><strong>'+h(p.name)+'</strong><span>'+h(expiryLabel(p.days))+'</span></span>').join("")+(alerts.length>3?'<span class="expiry-pill">+'+(alerts.length-3)+' autre(s)</span>':"")+'</div></section>';
+}
+function expiryDetails(){
+ let alerts=expiryAlerts(),soon=alerts.some(p=>p.days>=0);
+ openDialog("Mes alertes anti-gaspi",'<p class="muted">D’après les dates que tu as renseignées. Les produits à date dépassée ne sont pas inclus dans le stock utilisable. Vérifie toujours les indications sur l’emballage.</p><div class="expiry-detail-list">'+alerts.map(p=>'<div class="expiry-detail-row"><div><strong>'+h(p.name)+'</strong><small>'+h(qtyText(p.qty,p.unit))+' · '+h(dateFrom(p.expiry).toLocaleDateString("fr-FR"))+'</small><span class="expiry-text '+(p.days<0?"overdue":"")+'">'+h(expiryLabel(p.days))+'</span></div>'+iconButton("edit","edit-item","Modifier "+p.name,{mode:"pantry",id:p.id})+'</div>').join("")+'</div>',button("Mon stock","expiry-stock","secondary",{},"fridge")+(soon?button("Idées anti-gaspi","expiry-ideas","gold",{},"spark"):""));
+}
+function priorityPanel(priorities){
+ let list=[...priorities.values()].sort((a,b)=>a.earliest.localeCompare(b.earliest)||Number(b.late)-Number(a.late)||a.slot.id.localeCompare(b.slot.id));
+ if(!list.length)return "";
+ return '<section class="card priority-panel"><div class="priority-heading"><span class="priority-symbol">'+icon("clock")+'</span><div><h2>À cuisiner en priorité</h2><p>Des repas déjà dans ton planning, à privilégier pour éviter le gaspillage.</p></div></div><div class="priority-list">'+list.map(x=>'<div class="priority-row '+(x.late?"late":"")+'"><div class="priority-copy"><button class="priority-recipe" data-action="recipe-detail" data-id="'+h(x.r.id)+'" data-servings="'+x.plan.servings+'">'+h(x.r.title)+'</button><small>Prévu '+h(shortDay(x.slot.date))+' · '+h(kindLabel(x.slot.kind))+'</small><span class="priority-reason">'+h(expiryNames(x.items))+' · '+(x.late?'À avancer au plus tard le '+h(shortDay(x.earliest)):'Date la plus proche : '+h(expiryLabel(expiryDays(x.earliest))))+'</span></div>'+button(x.late?"Avancer":"Déplacer","move-slot","secondary small",{slot:x.slot.id},"week")+'</div>').join("")+'</div></section>';
+}
 function staple(i){return state.prefs.staples&&STAPLES.some(n=>key(n)===key(i.name))}
 function adjust(i,r,servings){return i.qty*servings/r.baseServings}
 function matching(r,servings=state.prefs.servings,stock=freshStock()){
@@ -100,7 +156,7 @@ function kinds(){return ["lunch","dinner"].filter(x=>state.prefs.mealKinds.inclu
 const kindLabel=k=>k==="lunch"?"Midi":"Soir",slotKey=(d,k)=>d+"|"+k;
 function dayKinds(d){return ["lunch","dinner"].filter(k=>kinds().includes(k)||state.plans[slotKey(d,k)])}
 function weekSlots(){return Array.from({length:7},(_,i)=>addDays(week,i)).flatMap(d=>dayKinds(d).map(k=>({date:d,kind:k,id:slotKey(d,k)})))}
-function reservedStock(except=""){let stock=freshStock();for(const slot of weekSlots()){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(r&&!p.cooked&&slot.id!==except)stock=reduceStock(stock,r,p.servings)}return stock}
+function reservedStock(except=""){let lots=stockLots();for(const slot of weekSlots()){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(r&&!p.cooked&&slot.id!==except)allocateLots(lots,r,p.servings,effectiveDay(slot.date))}return stockFromLots(lots,except?effectiveDay(except.split("|")[0]):dateKey())}
 function formatPrefsHTML(name,selected){return '<div class="picker-row format-options">'+FORMATS.map(f=>'<label title="'+h(f.hint)+'"><input type="checkbox" name="'+h(name)+'" value="'+h(f.id)+'" '+(selected.includes(f.id)?"checked":"")+'>'+h(f.label)+'</label>').join("")+'</div>'}
 function ideaStart(mode="taste",slot=""){ideaMode=mode;ideaPendingSlot=slot;ideaMeal=slot?slot.split("|")[1]:ideaMeal;ideaForm="";ideaResults=[];ideaMessage="";ideaServings=state.prefs.servings;ideaTime=state.prefs.maxTime;setPage("atelier")}
 function personalPreferenceText(meal){let types=mealFormats(meal);return types.length?types.map(id=>FORMATS.find(f=>f.id===id)?.label).filter(Boolean).join(" · "):"Tous les types de plats"}
@@ -118,7 +174,7 @@ function buildIdeas(){
   let favoriteCount=favorite.filter(a=>r.ingredients.some(i=>key(i.name)===key(a)||norm(i.name).includes(norm(a)))).length;
   let likedTags=r.tags.filter(t=>state.prefs.likes.includes(t)).length;
   let useCount=match.details.filter(i=>i.ok&&!i.base).length;
-  let value=(ideaMode==="stock"?match.ratio*120+useCount*5-match.missing.length*4:match.ratio*9)+wantedCount*48+favoriteCount*16+likedTags*6-r.time*.035+Math.random()*9;
+  let value=(ideaMode==="stock"?match.ratio*120+useCount*5-match.missing.length*4+priorityRank(r,ideaServings):match.ratio*9)+wantedCount*48+favoriteCount*16+likedTags*6-r.time*.035+Math.random()*9;
   if(knownRecipes.has(norm(r.title)))value-=18;
   scored.push({r,match,value,wantedCount});
  }
@@ -140,17 +196,17 @@ function summary(label,val,ico,note="",green=false){return '<div class="card sum
 function weekPicker(){return '<div class="week-switch">'+iconButton("left","prev-week","Semaine précédente")+'<strong>'+h(weekLabel(week))+'</strong>'+iconButton("right","next-week","Semaine suivante")+'</div>'}
 function weekPage(){
  const slots=weekSlots(),filled=slots.filter(s=>state.plans[s.id]),cooked=filled.filter(s=>state.plans[s.id].cooked).length,checked=state.shopping.filter(x=>x.checked).length;
- let stock=freshStock(),availability={};for(const slot of slots){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(r&&!p.cooked){availability[slot.id]=matching(r,p.servings,stock);stock=reduceStock(stock,r,p.servings)}}
+ let lots=stockLots(),availability={},priorities=plannedExpiryPriorities(slots);for(const slot of slots){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(r&&!p.cooked){let day=effectiveDay(slot.date);availability[slot.id]=matching(r,p.servings,stockFromLots(lots,day));allocateLots(lots,r,p.servings,day)}}
  let ready=Object.values(availability).filter(m=>m.ready).length;
  let days=Array.from({length:7},(_,i)=>{let d=addDays(week,i);const mealHtml=dayKinds(d).map(k=>{
   let id=slotKey(d,k),p=state.plans[id],r=p&&getRecipe(p.recipeId);
   if(!r)return '<div class="meal-slot empty"><div class="slot-type">'+kindLabel(k)+'</div>'+button("Choisir une recette","choose-slot","ghost small",{slot:id},"plus")+'</div>';
-  let match=availability[id],status=p.cooked?"Cuisiné":match?.ready?"Tout est disponible":(match?.missing.length||0)+" ingrédient"+((match?.missing.length||0)>1?"s":"")+" à prévoir";
-  return '<div class="meal-slot '+(p.cooked?"cooked":"")+'"><div class="slot-type">'+kindLabel(k)+'</div><button style="text-align:left;background:none;padding:0" data-action="recipe-detail" data-id="'+h(r.id)+'" data-servings="'+p.servings+'"><h3>'+h(r.title)+'</h3></button><span class="slot-meta">'+r.time+' min · '+p.servings+' pers.</span><span class="slot-status '+(!p.cooked&&!match?.ready?"missing":"")+'">'+h(status)+'</span><div class="slot-actions">'+(p.cooked?button("Retirer","remove-slot","secondary small",{slot:id}):button("Cuisiné","cook-slot","gold small",{slot:id},"check")+button("Changer","choose-slot","secondary small",{slot:id})+iconButton("trash","remove-slot","Retirer ce repas",{slot:id}))+'</div></div>';
+  let priority=priorities.get(id),match=availability[id],status=p.cooked?"Cuisiné":match?.ready?"Tout est disponible":(match?.missing.length||0)+" ingrédient"+((match?.missing.length||0)>1?"s":"")+" à prévoir";
+  return '<div class="meal-slot '+(p.cooked?"cooked":priority?"urgent-slot"+(priority.late?" late-slot":""):"")+'"><div class="slot-type">'+kindLabel(k)+'</div><button style="text-align:left;background:none;padding:0" data-action="recipe-detail" data-id="'+h(r.id)+'" data-servings="'+p.servings+'"><h3>'+h(r.title)+'</h3></button><span class="slot-meta">'+r.time+' min · '+p.servings+' pers.</span><span class="slot-status '+(!p.cooked&&!match?.ready?"missing":"")+'">'+h(status)+'</span>'+(priority?'<div class="slot-expiry">'+icon("clock")+h(priority.late?"À avancer avant la date limite":"À cuisiner en priorité")+'</div>':"")+'<div class="slot-actions">'+(p.cooked?button("Retirer","remove-slot","secondary small",{slot:id}):button("Cuisiné","cook-slot","gold small",{slot:id},"check")+button("Changer","choose-slot","secondary small",{slot:id})+iconButton("trash","remove-slot","Retirer ce repas",{slot:id}))+'</div></div>';
  }).join("");
  return '<section class="day-card '+(d===dateKey()?"today":"")+'"><div class="day-heading"><strong>'+h(dayName(d))+'</strong><span>'+dateFrom(d).getDate()+'</span></div><div class="day-slots '+(dayKinds(d).length===1?"single":"")+'">'+mealHtml+'</div></section>'}).join("");
  return pageHead("À table","Ma semaine","Des repas qui te ressemblent, pensés à partir de ce que tu as déjà.",weekPicker()+button("Aujourd’hui","current-week","secondary")+(kinds().length===1?button("Afficher midi et soir","show-all-meals","secondary"):"")+button("Préférences","nav","secondary",{page:"settings"},"settings"))+
- '<div class="summary-grid">'+summary("Repas planifiés",filled.length+"/"+slots.length,"week")+summary("Repas prêts à cuisiner",ready,"utensils",cooked?cooked+" déjà cuisiné(s)":"",true)+summary("Produits en stock",state.pantry.length+checked,"fridge")+'</div>'+
+ '<div class="summary-grid">'+summary("Repas planifiés",filled.length+"/"+slots.length,"week")+summary("Repas prêts à cuisiner",ready,"utensils",cooked?cooked+" déjà cuisiné(s)":"",true)+summary("Produits en stock",state.pantry.length+checked,"fridge")+'</div>'+priorityPanel(priorities)+
  '<section class="hero"><div class="hero-info"><h2>Compose ta semaine</h2><p>Choisis toi-même tes plats. Pioche dans ton carnet ou imagine une recette dans l’Atelier, puis ajoute à tes courses uniquement les ingrédients manquants de tes repas choisis.</p></div><div class="hero-actions">'+button("Imaginer une recette","atelier-start","gold",{mode:"taste"},"spark")+button("Mon carnet","open-notebook","secondary",{},"recipe")+'</div></section>'+
  '<div class="section-title"><h2>Mon planning</h2><div class="actions">'+button("Ingrédients manquants","week-missing","secondary",{ },"cart")+(filled.some(s=>!state.plans[s.id].cooked)?button("Vider les repas prévus","clear-week","ghost small",{},"trash"):"")+'</div></div><div class="week-grid">'+days+'</div>'+
  '<div class="card space-top"><div class="card-head"><div><h2>Préparer les courses</h2><p>Ajoute uniquement ce qu’il manque pour tes repas de la semaine. Chef tient compte du stock et des achats déjà sur ta liste.</p></div></div>'+button("Ajouter les ingrédients manquants","week-missing","gold",{},"cart")+'</div>';
@@ -158,7 +214,7 @@ function weekPage(){
 function itemRows(items,mode){
  const groups=CATS.map(c=>[c,items.filter(i=>i.cat===c)]).filter(x=>x[1].length);
  return groups.map(([c,list])=>'<section class="list-group"><div class="group-title">'+h(c)+'</div>'+list.map(i=>{
- let q=qtyText(i.qty,i.unit),expiry=i.expiry?'<small class="'+(i.expiry<dateKey()?"slot-status missing":"muted")+'">À utiliser avant le '+h(dateFrom(i.expiry).toLocaleDateString("fr-FR"))+(i.expiry<dateKey()?" · date dépassée":"")+'</small>':"";
+ let q=qtyText(i.qty,i.unit),days=expiryDays(i.expiry),expiry=days!==null?'<small class="'+(days<=EXPIRY_WINDOW?"expiry-text"+(days<0?" overdue":""):"muted")+'">'+(days<=EXPIRY_WINDOW?h(expiryLabel(days))+" · ":"")+'Date : '+h(dateFrom(i.expiry).toLocaleDateString("fr-FR"))+'</small>':"";
  return '<div class="item-row '+(i.checked?"done":"")+'">'+(mode==="shopping"?'<label class="check-name"><input type="checkbox" data-shop-check="'+h(i.id)+'" '+(i.checked?"checked":"")+'><span class="item-name">'+h(i.name)+'</span></label>':'<div style="flex:1;min-width:0"><div class="item-name">'+h(i.name)+'</div>'+expiry+'</div>')+'<span class="item-quantity">'+h(q)+'</span><div class="item-actions">'+iconButton("edit","edit-item","Modifier "+i.name,{mode,id:i.id})+iconButton("trash","delete-item","Supprimer "+i.name,{mode,id:i.id})+'</div></div>'
  }).join("")+'</section>').join("");
 }
@@ -172,7 +228,7 @@ function shoppingPage(){
  '<div class="stack"><div class="card side-note"><h2>De retour des courses ?</h2><p>Les articles cochés sont déjà pris en compte pour tes recettes. Range-les dans ton stock pour les retrouver et libérer ta liste.</p>'+button("Ranger "+checked+" achat"+(checked>1?"s":""),"store-shopping","gold",{},"fridge")+'</div><div class="card"><h2>Courses de la semaine</h2><p class="muted" style="margin:9px 0 16px;font-size:13px">Remplis ta liste avec ce qui manque à tes repas planifiés.</p>'+button("Voir mes ingrédients manquants","week-missing","secondary",{},"cart")+'</div></div></div>';
 }
 function pantryPage(){
- let checked=state.shopping.filter(x=>x.checked).length,items=state.pantry.filter(i=>norm(i.name).includes(norm(pantrySearch))),exp=state.pantry.filter(i=>i.expiry&&i.expiry>=dateKey()&&i.expiry<=addDays(dateKey(),3)).length,ready=allRecipes().filter(r=>allowed(r)&&matching(r).ready).length;
+ let checked=state.shopping.filter(x=>x.checked).length,items=state.pantry.filter(i=>norm(i.name).includes(norm(pantrySearch))).sort((a,b)=>(validExpiry(a.expiry)?a.expiry:"9999").localeCompare(validExpiry(b.expiry)?b.expiry:"9999")),exp=soonItems().length,ready=allRecipes().filter(r=>allowed(r)&&matching(r).ready).length;
  return pageHead("Mes provisions","Mon stock","Tout ce que tu as dans le frigo, le congélateur et les placards.",button("Ajouter un produit","add-item","primary",{mode:"pantry"},"plus"))+
  '<div class="summary-grid">'+summary("Produits rangés",state.pantry.length,"fridge")+summary("À utiliser prochainement",exp,"clock")+summary("Recettes réalisables",ready,"utensils","",true)+'</div>'+
  '<div class="two-cols"><div class="card"><div class="card-head"><div><h2>Mes produits</h2><p>Quantités et dates facultatives.</p></div>'+button("Ajouter","add-item","secondary small",{mode:"pantry"},"plus")+'</div><div class="toolbar"><input id="pantry-search" type="search" value="'+h(pantrySearch)+'" placeholder="Rechercher un produit…"></div>'+
@@ -182,7 +238,7 @@ function recipeStyle(r){return r.tags.includes("Dessert")?["rose","cake"]:r.tags
 function portionsLabel(r,servings){if(r.id==="cookies-beurre-noisette"){return Math.round(10*servings/r.baseServings)+"–"+Math.round(12*servings/r.baseServings)+" cookies"}return servings+" pers."}
 function recipeCard(r,servings=state.prefs.servings,idea=false){
  let m=matching(r,servings),[className,ico]=recipeStyle(r),saved=inNotebook(r.id);
- return '<article class="card recipe-card"><div class="recipe-top '+className+'"><div class="recipe-icon">'+icon(ico)+'</div><div class="recipe-card-top-actions">'+(!idea?iconButton("heart","favorite",state.favorites.includes(r.id)?"Retirer des favoris":"Ajouter aux favoris",{id:r.id},"fav-btn "+(state.favorites.includes(r.id)?"active":"")):"")+iconButton("bookmark",idea?"save-idea":"toggle-notebook",saved?"Dans mon carnet – retirer si recette du catalogue":"Enregistrer dans mon carnet",{id:r.id},"notebook-btn "+(saved?"active":""))+'</div></div><div class="recipe-inner"><h2 class="recipe-name">'+h(r.title)+'</h2><div class="recipe-sub">'+icon("clock")+r.time+' min · '+icon("users")+h(portionsLabel(r,servings))+'</div><div class="recipe-tags">'+r.tags.slice(0,3).map(t=>'<span class="tag">'+h(t)+'</span>').join("")+'</div><div class="match-bar"><span style="width:'+Math.round(m.ratio*100)+'%"></span></div><div class="match-label '+(m.ready?"ready":"")+'">'+(m.ready?"Tout est disponible":m.available+"/"+m.total+" ingrédients en stock")+'</div><div class="recipe-card-actions">'+button("Voir la recette","recipe-detail","secondary",{id:r.id,servings})+(idea&&!saved?button("Enregistrer","save-idea","gold",{id:r.id},"bookmark"):"")+'</div></div></article>'
+ return '<article class="card recipe-card"><div class="recipe-top '+className+'"><div class="recipe-icon">'+icon(ico)+'</div><div class="recipe-card-top-actions">'+(!idea?iconButton("heart","favorite",state.favorites.includes(r.id)?"Retirer des favoris":"Ajouter aux favoris",{id:r.id},"fav-btn "+(state.favorites.includes(r.id)?"active":"")):"")+iconButton("bookmark",idea?"save-idea":"toggle-notebook",saved?"Dans mon carnet – retirer si recette du catalogue":"Enregistrer dans mon carnet",{id:r.id},"notebook-btn "+(saved?"active":""))+'</div></div><div class="recipe-inner"><h2 class="recipe-name">'+h(r.title)+'</h2><div class="recipe-sub">'+icon("clock")+r.time+' min · '+icon("users")+h(portionsLabel(r,servings))+'</div><div class="recipe-tags">'+r.tags.slice(0,3).map(t=>'<span class="tag">'+h(t)+'</span>').join("")+'</div>'+expiryBadge(expiryMatches(r,servings))+'<div class="match-bar"><span style="width:'+Math.round(m.ratio*100)+'%"></span></div><div class="match-label '+(m.ready?"ready":"")+'">'+(m.ready?"Tout est disponible":m.available+"/"+m.total+" ingrédients en stock")+'</div><div class="recipe-card-actions">'+button("Voir la recette","recipe-detail","secondary",{id:r.id,servings})+(idea&&!saved?button("Enregistrer","save-idea","gold",{id:r.id},"bookmark"):"")+'</div></div></article>'
 }
 function recipesPage(){
  let rs=allRecipes().filter(r=>!recipeSearch||norm(r.title+" "+r.ingredients.map(i=>i.name).join(" ")).includes(norm(recipeSearch))).filter(r=>!recipeTag||r.tags.includes(recipeTag));
@@ -193,7 +249,7 @@ function recipesPage(){
  else if(recipeFilter==="custom")rs=rs.filter(r=>state.custom.some(x=>x.id===r.id));
  else if(recipeFilter==="all")rs=rs.filter(r=>allowed(r));
  // Cookies and personal creations remain in the notebook; discovery stays optional.
- rs.sort((a,b)=>recipeFilter==="saved"?(Number(state.custom.some(x=>x.id===b.id))-Number(state.custom.some(x=>x.id===a.id))||a.title.localeCompare(b.title,"fr")):matching(b).ratio-matching(a).ratio||Number(state.favorites.includes(b.id))-Number(state.favorites.includes(a.id))||a.title.localeCompare(b.title,"fr"));
+ rs.sort((a,b)=>recipeFilter==="saved"?(Number(state.custom.some(x=>x.id===b.id))-Number(state.custom.some(x=>x.id===a.id))||a.title.localeCompare(b.title,"fr")):priorityRank(b)-priorityRank(a)||matching(b).ratio-matching(a).ratio||Number(state.favorites.includes(b.id))-Number(state.favorites.includes(a.id))||a.title.localeCompare(b.title,"fr"));
  let filters=[["saved","Mon carnet"],["custom","Mes créations"],["favorite","Favoris"],["ready","Avec mon stock"],["all","Catalogue d’idées"]].map(([v,l])=>'<button class="chip '+(recipeFilter===v?"active":"")+'" data-action="recipe-filter" data-filter="'+v+'">'+h(l)+'</button>').join("");
  return pageHead("Ma bibliothèque","Mes recettes","Enregistre uniquement les recettes que tu veux garder et retrouve-les pour composer tes repas.",button("Écrire une recette","new-recipe","primary",{},"plus")+button("Imaginer une recette","atelier-start","gold",{mode:"taste"},"spark"))+
  '<div class="filters">'+filters+'</div><div class="toolbar"><input id="recipe-search" type="search" placeholder="Rechercher un plat ou un ingrédient…" value="'+h(recipeSearch)+'"><select id="recipe-tag" aria-label="Filtrer par type"><option value="">Tous les types</option>'+TAGS.map(t=>'<option '+(recipeTag===t?"selected":"")+' value="'+h(t)+'">'+h(t)+'</option>').join("")+'</select></div>'+
@@ -215,10 +271,10 @@ function settingsPage(){let p=state.prefs;return pageHead("Chef","Mes préféren
 function render(){
  for(let [selector,cls] of [["#desktop-nav","nav-button"],["#mobile-nav","nav-button"]])$(selector).innerHTML=NAV.map(([p,i,l])=>'<button class="'+cls+' '+(page===p?"active":"")+'" data-action="nav" data-page="'+p+'" '+(page===p?'aria-current="page"':"")+'>'+icon(i)+'<span>'+h(l)+'</span></button>').join("");
  $("#settings-btn").innerHTML=icon("settings");$("#settings-btn").classList.toggle("active",page==="settings");
- $("#main").innerHTML=({week:weekPage,shopping:shoppingPage,pantry:pantryPage,recipes:recipesPage,atelier:atelierPage,settings:settingsPage}[page]||weekPage)();
+ $("#main").innerHTML=expiryBanner()+({week:weekPage,shopping:shoppingPage,pantry:pantryPage,recipes:recipesPage,atelier:atelierPage,settings:settingsPage}[page]||weekPage)();
 }
-function openDialog(title,body,foot="",submit=null){const d=$("#dialog");if(d.open)d.close();dialogSubmit=submit;d.innerHTML='<form id="dialog-form"><div class="dialog-head"><h2>'+h(title)+'</h2>'+iconButton("close","close-dialog","Fermer")+'</div><div class="dialog-body">'+body+'</div>'+(foot?'<div class="dialog-foot">'+foot+'</div>':"")+'</form>';d.showModal()}
-function dismiss(){if($("#dialog").open)$("#dialog").close();dialogSubmit=null}
+function openDialog(title,body,foot="",submit=null){const d=$("#dialog");if(d.open)d.close();dialogSubmit=submit;d.innerHTML='<form id="dialog-form"><div class="dialog-head"><h2>'+h(title)+'</h2>'+iconButton("close","close-dialog","Fermer")+'</div><div class="dialog-body">'+body+'</div>'+(foot?'<div class="dialog-foot">'+foot+'</div>':"")+'</form>';$(".dialog-head button",d)?.setAttribute("autofocus","");d.showModal();$(".dialog-head button",d)?.focus({preventScroll:true})}
+function dismiss(){if($("#dialog").open){if($("#dialog").contains(document.activeElement))document.activeElement?.blur();$("#dialog").close()}dialogSubmit=null}
 const submitBtn=(label="Enregistrer")=>'<button class="btn primary" type="submit">'+h(label)+'</button>';
 function confirmDialog(title,message,fn,label="Confirmer"){openDialog(title,'<p class="muted">'+h(message)+'</p>',button("Annuler","close-dialog")+submitBtn(label),()=>{dismiss();fn()})}
 function unitOptions(current="pièce"){return UNITS.map(u=>'<option value="'+h(u)+'" '+(u===current?"selected":"")+'>'+h(u)+'</option>').join("")}
@@ -226,7 +282,7 @@ function catOptions(current){return ['<option value="">Automatique</option>',...
 function ingredientDatalist(){return '<datalist id="ingredient-names">'+known.map(n=>'<option value="'+h(n)+'"></option>').join("")+'</datalist>'}
 function itemDialog(mode,id){
  let list=mode==="shopping"?state.shopping:state.pantry,item=list.find(x=>x.id===id);
- let body='<div class="fields"><label class="field">Produit<input name="name" list="ingredient-names" required maxlength="100" placeholder="Ex. Patate douce" value="'+h(item?.name||"")+'"></label>'+ingredientDatalist()+'<div class="fields two"><label class="field">Quantité<input name="qty" type="number" min=".01" max="100000" step="any" required value="'+(item?.qty||1)+'"></label><label class="field">Unité<select name="unit">'+unitOptions(item?.unit||"pièce")+'</select></label></div><label class="field">Rayon<select name="cat">'+catOptions(item?.cat||"")+'</select></label>'+(mode==="pantry"?'<label class="field">À utiliser avant (facultatif)<input type="date" name="expiry" value="'+h(item?.expiry||"")+'"></label>':"")+'</div>';
+ let body='<div class="fields"><label class="field">Produit<input name="name" list="ingredient-names" required maxlength="100" placeholder="Ex. Patate douce" value="'+h(item?.name||"")+'"></label>'+ingredientDatalist()+'<div class="fields two"><label class="field">Quantité<input name="qty" type="number" min=".01" max="100000" step="any" required value="'+(item?.qty||1)+'"></label><label class="field">Unité<select name="unit">'+unitOptions(item?.unit||"pièce")+'</select></label></div><label class="field">Rayon<select name="cat">'+catOptions(item?.cat||"")+'</select></label>'+(mode==="pantry"?'<label class="field">Date limite / à utiliser le (facultatif)<input type="date" name="expiry" value="'+h(item?.expiry||"")+'"><span class="form-hint">Chef te prévient 3 jours avant cette date et le jour même.</span></label>':"")+'</div>';
  openDialog(item?"Modifier le produit":mode==="shopping"?"Ajouter un article":"Ajouter un produit",body,button("Annuler","close-dialog")+submitBtn(item?"Enregistrer":"Ajouter"),f=>{
    let name=canonical(f.get("name")),qty=Number(f.get("qty")),unit=f.get("unit");if(!name||!Number.isFinite(qty)||qty<=0)return toast("Renseigne un produit et une quantité valides.",true);
    let next={id:item?.id||uid(),name,qty:num(qty),unit,cat:f.get("cat")||catFor(name),...(mode==="shopping"?{checked:item?.checked||false}:{expiry:f.get("expiry")||""})};
@@ -237,8 +293,8 @@ function storeShopping(notify=true){let checked=state.shopping.filter(x=>x.check
  for(let x of checked){let match=state.pantry.find(p=>key(p.name)===key(x.name)&&p.unit===x.unit&&!p.expiry);if(match)match.qty=num(match.qty+x.qty);else state.pantry.push({id:uid(),name:x.name,qty:x.qty,unit:x.unit,cat:x.cat,expiry:""})}
  state.shopping=state.shopping.filter(x=>!x.checked);if(notify)persist(checked.length+" achat(s) rangé(s) dans ton stock.");return checked.length;
 }
-function missingForWeek(){let stock=freshStock(),needed=new Map();
- for(let slot of weekSlots()){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(!r||p.cooked)continue;let m=matching(r,p.servings,stock);stock=reduceStock(stock,r,p.servings);for(let i of m.missing){let k=stockKey(i.name,i.unit),q=i.missing*factor(i.unit);if(!needed.has(k))needed.set(k,{name:i.name,unit:family(i.unit),qty:0});needed.get(k).qty+=q}}
+function missingForWeek(){let lots=stockLots(),needed=new Map();
+ for(let slot of weekSlots()){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(!r||p.cooked)continue;let day=effectiveDay(slot.date),m=matching(r,p.servings,stockFromLots(lots,day));allocateLots(lots,r,p.servings,day);for(let i of m.missing){let k=stockKey(i.name,i.unit),q=i.missing*factor(i.unit);if(!needed.has(k))needed.set(k,{name:i.name,unit:family(i.unit),qty:0});needed.get(k).qty+=q}}
  return [...needed.values()].map(i=>({...i,qty:num(i.qty)}));
 }
 function shoppingOutstanding(items){let planned=new Map();for(let x of state.shopping.filter(x=>!x.checked)){let k=stockKey(x.name,x.unit);planned.set(k,(planned.get(k)||0)+x.qty*factor(x.unit))}
@@ -246,7 +302,7 @@ function shoppingOutstanding(items){let planned=new Map();for(let x of state.sho
 }
 function addShopping(items){let outstanding=shoppingOutstanding(items);for(let i of outstanding){let existing=state.shopping.find(x=>!x.checked&&key(x.name)===key(i.name)&&x.unit===i.unit);if(existing)existing.qty=num(existing.qty+i.qty);else state.shopping.push({id:uid(),name:canonical(i.name),qty:num(i.qty),unit:i.unit,cat:catFor(i.name),checked:false})}persist(outstanding.length?outstanding.length+" ingrédient(s) ajouté(s) aux courses.":"Tout est déjà disponible ou sur ta liste.");return outstanding.length}
 function missingDialog(){let items=missingForWeek(),out=shoppingOutstanding(items);
- openDialog("Courses de ma semaine",!items.length?'<p class="muted">Aucun ingrédient manquant pour les repas planifiés non cuisinés. Si ta semaine est vide, commence par ajouter des repas.</p>':'<p class="muted" style="margin-bottom:13px">Les quantités tiennent compte de tous les repas planifiés sur cette semaine et de tes provisions.</p>'+items.map(i=>'<div class="ingredient-line"><strong>'+h(i.name)+'</strong><span>'+h(qtyText(i.qty,i.unit))+'</span></div>').join("")+'<p class="muted space-top">'+(out.length?out.length+' produit(s) à ajouter en plus de ta liste actuelle.':"Tous ces produits sont déjà sur ta liste de courses.")+'</p>',button("Fermer","close-dialog")+ (out.length?submitBtn("Ajouter à ma liste"):""),()=>{dismiss();addShopping(items)});
+ openDialog("Courses de ma semaine",!items.length?'<p class="muted">Aucun ingrédient manquant pour les repas planifiés non cuisinés. Si ta semaine est vide, commence par ajouter des repas.</p>':'<p class="muted" style="margin-bottom:13px">Les quantités tiennent compte des repas planifiés et de tes provisions utilisables à la date du repas.</p>'+items.map(i=>'<div class="ingredient-line"><strong>'+h(i.name)+'</strong><span>'+h(qtyText(i.qty,i.unit))+'</span></div>').join("")+'<p class="muted space-top">'+(out.length?out.length+' produit(s) à ajouter en plus de ta liste actuelle.':"Tous ces produits sont déjà sur ta liste de courses.")+'</p>',button("Fermer","close-dialog")+ (out.length?submitBtn("Ajouter à ma liste"):""),()=>{dismiss();addShopping(items)});
 }
 function recipeDialog(id,servings=state.prefs.servings){let r=getRecipe(id);if(!r)return;servings=Math.max(1,Math.min(12,Number(servings)||state.prefs.servings));let m=matching(r,servings),isDraft=(drafts.has(id)||state.plannedRecipes.some(r=>r.id===id))&&!allRecipes().some(x=>x.id===id);
  let body='<div class="recipe-detail-top">'+icon("clock")+r.time+' min · '+icon("users")+h(portionsLabel(r,servings))+' <div class="week-switch">'+iconButton("minus","recipe-serving","Une personne en moins",{id,servings:Math.max(1,servings-1)})+'<strong>'+servings+'</strong>'+iconButton("plus","recipe-serving","Une personne en plus",{id,servings:Math.min(12,servings+1)})+'</div>'+iconButton("heart","favorite-detail","Favori",{id,servings},"fav-btn "+(state.favorites.includes(id)?"active":""))+'</div><div class="recipe-tags">'+r.tags.map(t=>'<span class="tag">'+h(t)+'</span>').join("")+'</div><div class="match-bar space-top"><span style="width:'+Math.round(m.ratio*100)+'%"></span></div><p class="match-label '+(m.ready?"ready":"")+'" style="margin-top:5px">'+(m.ready?"Tous les ingrédients sont disponibles":m.available+" sur "+m.total+" ingrédients en stock")+'</p><div class="ingredients-detail"><h3>Ingrédients</h3>'+m.details.map(i=>'<div class="ingredient-line"><span>'+h(i.name)+' <small>· '+h(qtyText(i.qty,i.unit))+'</small></span><span class="'+(i.ok?"available":"missing")+'">'+(i.base?"Placard":i.ok?icon("check"):"Manque "+h(qtyText(i.missing,i.unit)))+'</span></div>').join("")+'</div><h3>Préparation</h3><ol class="step-list">'+r.steps.map(t=>'<li>'+h(t)+'</li>').join("")+'</ol><div class="actions" style="justify-content:flex-start">'+button(isDraft?"Enregistrer dans mon carnet":state.custom.some(r=>r.id===id)?"Dans mon carnet":state.savedIds.includes(id)?"Retirer du carnet":"Ajouter au carnet",isDraft?"save-idea-detail":"toggle-notebook-detail","gold",{id,servings},"bookmark")+button("Modifier","edit-recipe","secondary",{id},"edit")+(state.custom.some(x=>x.id===id)?button("Supprimer ma version","delete-recipe","danger",{id},"trash"):"")+'</div>';
@@ -263,14 +319,28 @@ function recipeEdit(id){let old=id&&getRecipe(id),r=old||{title:"",time:25,baseS
 }
 function planRecipeDialog(id,servings){let r=getRecipe(id);if(!r)return;openDialog("Planifier ce repas",'<div class="fields"><p><strong>'+h(r.title)+'</strong></p><label class="field">Jour<input type="date" name="date" required value="'+h(ideaPendingSlot?ideaPendingSlot.split("|")[0]:week===monday()?dateKey():week)+'"></label><label class="field">Repas<select name="kind">'+["lunch","dinner"].map(k=>'<option value="'+k+'" '+((ideaPendingSlot?ideaPendingSlot.split("|")[1]:ideaMeal)===k?"selected":"")+'>'+kindLabel(k)+'</option>').join("")+'</select></label><label class="field">Personnes<input type="number" min="1" max="12" required name="servings" value="'+servings+'"></label></div>',button("Annuler","close-dialog")+submitBtn("Planifier"),f=>{let s=slotKey(f.get("date"),f.get("kind")),n=Number(f.get("servings"));const set=()=>{rememberPlannedRecipe(id);ideaPendingSlot="";state.plans[s]={recipeId:id,servings:n,cooked:false};week=monday(f.get("date"));page="week";dismiss();persist("Repas planifié.")};if(state.plans[s])confirmDialog("Remplacer le repas ?","Un repas existe déjà pour ce créneau.",set,"Remplacer");else set()})}
 function chooseSlot(id,showCatalogue=false){
- let p=state.plans[id],servings=p?.servings||state.prefs.servings,stock=reservedStock(id),kind=id.split("|")[1];
- let pool=(showCatalogue?allRecipes().filter(allowed):savedRecipes()).filter(r=>!r.tags.includes("Dessert")).sort((a,b)=>Number(recipeTypeMatch(b,kind))-Number(recipeTypeMatch(a,kind))||matching(b,servings,stock).ratio-matching(a,servings,stock).ratio||a.title.localeCompare(b.title,"fr"));
- openDialog("Choisir mon repas",'<div class="filters">'+button("Mon carnet","choose-slot","secondary small",{slot:id})+button("Catalogue","choose-catalogue","secondary small",{slot:id})+'</div><div class="choice-list">'+pool.map(r=>{let m=matching(r,servings,stock);return '<button type="button" data-action="select-slot" data-slot="'+h(id)+'" data-id="'+h(r.id)+'" data-servings="'+servings+'"><span><strong>'+h(r.title)+'</strong><small>'+r.time+' min · '+(m.ready?"Ingrédients disponibles":m.missing.length+" manquant(s)")+'</small></span>'+icon("plus")+'</button>'}).join("")+(pool.length?"":'<p class="muted">Ton carnet ne contient pas encore de plat salé. Tu peux écrire une recette, découvrir le catalogue ou imaginer un plat dans l’Atelier.</p>')+'</div><div class="fields space-top">'+button("Imaginer selon mes goûts","atelier-start","gold",{mode:"taste",slot:id},"spark")+button("Imaginer avec mon stock","atelier-start","secondary",{mode:"stock",slot:id},"fridge")+button("Écrire une recette","write-for-slot","secondary",{slot:id},"edit")+'</div>',button("Fermer","close-dialog"))
+ let p=state.plans[id],servings=p?.servings||state.prefs.servings,stock=reservedStock(id),kind=id.split("|")[1],soon=soonItems().filter(x=>usableOn(x,effectiveDay(id.split("|")[0])));
+ let pool=(showCatalogue?allRecipes().filter(allowed):savedRecipes()).filter(r=>!r.tags.includes("Dessert")).sort((a,b)=>priorityRank(b,servings,soon)-priorityRank(a,servings,soon)||Number(recipeTypeMatch(b,kind))-Number(recipeTypeMatch(a,kind))||matching(b,servings,stock).ratio-matching(a,servings,stock).ratio||a.title.localeCompare(b.title,"fr"));
+ openDialog("Choisir mon repas",'<div class="filters">'+button("Mon carnet","choose-slot","secondary small",{slot:id})+button("Catalogue","choose-catalogue","secondary small",{slot:id})+'</div><div class="choice-list">'+pool.map(r=>{let m=matching(r,servings,stock);return '<button type="button" data-action="select-slot" data-slot="'+h(id)+'" data-id="'+h(r.id)+'" data-servings="'+servings+'"><span><strong>'+h(r.title)+'</strong><small>'+r.time+' min · '+(m.ready?"Ingrédients disponibles":m.missing.length+" manquant(s)")+'</small>'+(expiryMatches(r,servings,soon).length?'<small class="expiry-text">À utiliser : '+h(expiryNames(expiryMatches(r,servings,soon)))+'</small>':"")+'</span>'+icon("plus")+'</button>'}).join("")+(pool.length?"":'<p class="muted">Ton carnet ne contient pas encore de plat salé. Tu peux écrire une recette, découvrir le catalogue ou imaginer un plat dans l’Atelier.</p>')+'</div><div class="fields space-top">'+button("Imaginer selon mes goûts","atelier-start","gold",{mode:"taste",slot:id},"spark")+button("Imaginer avec mon stock","atelier-start","secondary",{mode:"stock",slot:id},"fridge")+button("Écrire une recette","write-for-slot","secondary",{slot:id},"edit")+'</div>',button("Fermer","close-dialog"))
 }
-function consume(r,servings){storeShopping(false);let missing=0;for(let i of r.ingredients){if(staple(i))continue;let remain=adjust(i,r,servings)*factor(i.unit);let candidates=state.pantry.filter(p=>key(p.name)===key(i.name)&&family(p.unit)===family(i.unit)&&(!p.expiry||p.expiry>=dateKey())).sort((a,b)=>(a.expiry||"9999").localeCompare(b.expiry||"9999"));for(let p of candidates){let base=p.qty*factor(p.unit),take=Math.min(base,remain);p.qty=num((base-take)/factor(p.unit));remain-=take;if(remain<1e-6)break}if(remain>1e-6)missing++}state.pantry=state.pantry.filter(p=>p.qty>0);return missing}
+function moveSlot(id){
+ let p=state.plans[id];if(!p||p.cooked)return;
+ let [day,kind]=id.split("|"),priority=plannedExpiryPriorities().get(id),suggested=priority?.late?dateKey():day;
+ openDialog("Déplacer ce repas",'<div class="fields"><p><strong>'+h(recipeTitle(p.recipeId))+'</strong></p>'+(priority?.late?'<p class="expiry-text">À avancer au plus tard le '+h(shortDay(priority.earliest))+'.</p>':"")+'<label class="field">Nouveau jour<input type="date" name="date" required min="'+dateKey()+'" value="'+h(effectiveDay(suggested))+'"></label><label class="field">Repas<select name="kind">'+["lunch","dinner"].map(k=>'<option value="'+k+'" '+(kind===k?"selected":"")+'>'+kindLabel(k)+'</option>').join("")+'</select></label></div>',button("Annuler","close-dialog")+submitBtn("Déplacer"),f=>{
+  let dest=slotKey(f.get("date"),f.get("kind"));if(dest===id){dismiss();return}
+  let other=state.plans[dest];if(other?.cooked){toast("Ce repas est déjà cuisiné. Choisis un autre créneau.",true);return}if(other&&day<dateKey()){toast("Choisis un créneau libre pour ne pas déplacer un autre repas dans le passé.",true);return}
+  const move=()=>{state.plans[dest]=p;if(other)state.plans[id]=other;else delete state.plans[id];week=monday(f.get("date"));dismiss();persist(other?"Les deux repas ont été échangés.":"Repas déplacé.")};
+  if(other)confirmDialog("Échanger les deux repas ?","Ce créneau contient déjà "+recipeTitle(other.recipeId)+". Il sera déplacé à l’ancien créneau, sans perdre aucun repas.",move,"Échanger");else move();
+ });
+}
+function consume(r,servings){storeShopping(false);let missing=0;for(let i of r.ingredients){if(staple(i))continue;let remain=adjust(i,r,servings)*factor(i.unit);let candidates=state.pantry.filter(p=>key(p.name)===key(i.name)&&family(p.unit)===family(i.unit)&&usableOn(p)).sort((a,b)=>(a.expiry||"9999").localeCompare(b.expiry||"9999"));for(let p of candidates){let base=p.qty*factor(p.unit),take=Math.min(base,remain);p.qty=num((base-take)/factor(p.unit));remain-=take;if(remain<1e-6)break}if(remain>1e-6)missing++}state.pantry=state.pantry.filter(p=>p.qty>0);return missing}
 function handleAction(b){const a=b.dataset.action,d=b.dataset,id=d.id,s=d.slot,mode=d.mode;
  switch(a){
  case "nav":setPage(d.page);break;
+ case "expiry-details":expiryDetails();break;
+ case "expiry-stock":dismiss();pantrySearch="";setPage("pantry");break;
+ case "expiry-ideas":dismiss();ideaWant="";ideaStart("stock");buildIdeas();break;
+ case "move-slot":moveSlot(s);break;
  case "prev-week":week=addDays(week,-7);render();break;case "next-week":week=addDays(week,7);render();break;case "current-week":week=monday();render();break;
  case "show-all-meals":state.prefs.mealKinds=["lunch","dinner"];persist("Créneaux du midi et du soir affichés.");break;
  case "clear-week":confirmDialog("Vider les repas prévus ?","Retire uniquement les repas non cuisinés de cette semaine. Tes recettes et ton historique cuisiné restent en place.",()=>{for(const slot of weekSlots())if(state.plans[slot.id]&&!state.plans[slot.id].cooked)delete state.plans[slot.id];persist("Repas prévus retirés.")},"Vider");break;
@@ -310,4 +380,9 @@ document.addEventListener("input",event=>{let id=event.target.id;if(event.target
 $("#restore").addEventListener("change",async e=>{let file=e.target.files[0];e.target.value="";if(!file)return;try{if(file.size>15*1024*1024)throw Error("Fichier trop volumineux.");let parsed=JSON.parse(await file.text());if(!validState(parsed))throw Error("Cette sauvegarde n’est pas un fichier Chef valide.");confirmDialog("Restaurer la sauvegarde ?","Les données Chef actuellement enregistrées seront remplacées.",()=>{state=upgradeState(parsed);persist("Sauvegarde restaurée.")},"Restaurer")}catch(err){toast(err.message||"Impossible de lire la sauvegarde.",true)}});
 window.addEventListener("storage",e=>{if(e.key===KEY&&e.newValue){try{let parsed=JSON.parse(e.newValue);if(validState(parsed)){state=upgradeState(parsed);render()}}catch{}}});
 if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(e=>console.warn("Mode hors ligne indisponible",e));
+let lastRenderDay=dateKey();
+function refreshExpiryDay(){if(document.visibilityState==="hidden"||$("#dialog").open||document.activeElement?.matches("input,textarea,select")||lastRenderDay===dateKey())return;let wasCurrent=week===monday(lastRenderDay);lastRenderDay=dateKey();if(wasCurrent)week=monday();render()}
+document.addEventListener("visibilitychange",refreshExpiryDay);
+window.addEventListener("focus",refreshExpiryDay);
+setInterval(refreshExpiryDay,60000);
 render();if(loadError)toast("Une sauvegarde locale n’a pas pu être lue. Importe une sauvegarde si tu en as une.",true);
