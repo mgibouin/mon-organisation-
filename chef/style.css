@@ -124,3 +124,13 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;min-width:0}
 .base-recipe-details .step-list{font-size:13px;margin-bottom:4px}
 #idea-form textarea[name=want]{min-height:84px;resize:vertical}
 @media(max-width:760px){.understanding{padding:12px;margin-bottom:14px}.variant-selector{padding:12px}.base-recipe-details{padding:10px 12px}}
+
+/* Le texte de l'envie est l'action principale, les filtres restent facultatifs. */
+.idea-main-field{font-size:15px;gap:8px}
+#idea-form textarea[name=want]{min-height:110px;line-height:1.55;border-color:#dfc98d}
+.idea-refinements{border:1px solid var(--line);border-radius:13px;padding:12px 14px;background:#fffefa}
+.idea-refinements summary{cursor:pointer;font-size:13px;font-weight:650;color:var(--gold);padding:3px 0}
+.idea-refinements .fields{margin-top:12px}
+#idea-output{scroll-margin-top:calc(94px + env(safe-area-inset-top));outline:none;padding-top:4px;margin-top:12px}
+.idea-result-note{padding:12px 14px;margin:0 0 15px;border:1px solid #e8d1a2;border-radius:12px;background:#fff8e6;color:#74551d;font-size:13px;overflow-wrap:anywhere}
+@media(max-width:760px){#idea-output{scroll-margin-top:calc(75px + env(safe-area-inset-top))}.idea-main-field{font-size:14px}.idea-refinements{padding:10px 12px}}

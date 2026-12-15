@@ -8,7 +8,7 @@ const prefix=new RegExp("^(?:(?:\\d+(?:[.,/]\\d+)?|un|une|demi|des)\\s+)?"+packa
 const suffix=new RegExp("\\s+(?:en|dans un|dans une)\\s+"+packaging+"$");
 const aliases={
  "blanc de poulet":"poulet","blancs de poulet":"poulet","filet de poulet":"poulet","filets de poulet":"poulet","poulet emince":"poulet",
- "oeufs":"oeuf","steak hache":"boeuf hache","steaks haches":"boeuf hache","pates alimentaires":"pates","tortilla":"wrap","tortillas":"wrap","wraps":"wrap","tortilla de ble":"wrap","tortillas de ble":"wrap",
+ "oeufs":"oeuf","steak hache":"boeuf hache","steaks haches":"boeuf hache","viande hachee de boeuf":"boeuf hache","viande de boeuf hachee":"boeuf hache","boeuf moulu":"boeuf hache","hachis de boeuf":"boeuf hache","viandes hachees":"viande hachee","viande hache":"viande hachee","steak hache de boeuf":"boeuf hache","filet de dinde":"dinde","filets de dinde":"dinde","pates alimentaires":"pates","tortilla":"wrap","tortillas":"wrap","wraps":"wrap","tortilla de ble":"wrap","tortillas de ble":"wrap",
  "patates douces":"patate douce","pommes de terre":"pomme de terre","fromage de chevre":"chevre","chevre frais":"chevre","buche de chevre":"chevre","buches de chevre":"chevre",
  "creme":"creme fraiche","filet de saumon":"saumon","filets de saumon":"saumon","sucre":"sucre blanc","sucre en poudre":"sucre blanc","sucre roux":"cassonade",
  "tomates en boite":"tomates concassees","tomate concassee":"tomates concassees","tomates concassees en conserve":"tomates concassees",
@@ -16,16 +16,47 @@ const aliases={
  "gruyere rape":"gruyere","emmental rape":"emmental","comte rape":"comte","parmesan rape":"parmesan","mozzarella rapee":"mozzarella","fromages":"fromage","fromages rapes":"fromage rape","fromage a raper":"fromage rape","fromage a raclette":"raclette","fromage raclette":"raclette","fromage emmental":"emmental","fromage mozzarella":"mozzarella","fromage comte":"comte","fromage cheddar":"cheddar","fromage type feta":"feta","emmental en tranches":"emmental","comte en tranches":"comte",
  "tomates":"tomate","champignons":"champignon","courgettes":"courgette","carottes":"carotte","poivrons":"poivron","oignons":"oignon","poireaux":"poireau","avocats":"avocat","concombres":"concombre","lardons fumes":"lardons","gnocchis":"gnocchi","pepites de chocolat":"chocolat","chocolat en pepites":"chocolat"
 };
-const EXTRA=["Fromage","Fromage râpé","Comté","Gruyère","Cheddar","Raclette","Reblochon","Camembert","Brie","Burrata","Ricotta","Mascarpone","Gorgonzola","Roquefort","Bleu","Cantal","Tomme","Gouda","Edam","Saint-Môret","Philadelphia","Kiri","Boursin","Fromage blanc","Pâte à pizza","Pâte feuilletée","Levure boulangère","Levure sèche de boulanger","Vanille","Eau","Jambon cru","Jambon blanc","Pesto","Olives","Chocolat noir","Chocolat au lait"];
+const EXTRA=["Viande hachée","Porc haché","Dinde hachée","Poulet haché","Veau haché","Agneau haché","Chorizo","Dinde","Bacon","Sauce tomate","Coulis de tomate","Purée de tomate","Pâte à lasagnes","Pains burger","Pain de mie","Pâte à tarte","Feuilles de brick","Semoule","Sauce barbecue","Crème liquide","Crème épaisse","Tomate séchée","Origan","Levure de boulanger","Haricots rouges","Haricots blancs","Lentilles","Pois chiches","Riz à risotto","Fromage","Fromage râpé","Comté","Gruyère","Cheddar","Raclette","Reblochon","Camembert","Brie","Burrata","Ricotta","Mascarpone","Gorgonzola","Roquefort","Bleu","Cantal","Tomme","Gouda","Edam","Saint-Môret","Philadelphia","Kiri","Boursin","Fromage blanc","Pâte à pizza","Pâte feuilletée","Levure boulangère","Levure sèche de boulanger","Vanille","Eau","Jambon cru","Jambon blanc","Pesto","Olives","Chocolat noir","Chocolat au lait"];
 const cheeseKeys=new Set(["fromage","fromage rape","fromage frais","chevre","feta","mozzarella","parmesan","emmental","comte","gruyere","cheddar","raclette","reblochon","camembert","brie","burrata","ricotta","mascarpone","gorgonzola","roquefort","bleu","cantal","tomme","gouda","edam","saint moret","philadelphia","kiri","boursin","fromage blanc"]);
+const groundKeys=new Set(["viande hachee","boeuf hache","porc hache","dinde hachee","poulet hache","veau hache","agneau hache"]);
 const groups={
+ "viande hachee":{label:"Viande hachée",test:k=>groundKeys.has(k)},
  "fromage":{label:"Fromage",test:k=>cheeseKeys.has(k)},
  "fromage rape":{label:"Fromage râpé",test:k=>["fromage rape","emmental","gruyere","comte","cheddar","parmesan","mozzarella","gouda","cantal"].includes(k)},
  "legumes":{label:"Légumes",test:k=>["tomate","tomates cerises","salade","concombre","patate douce","pomme de terre","courgette","carotte","poivron","champignon","epinards","brocoli","poireau","haricots verts","petits pois","oignon","oignon rouge"].includes(k)},
  "poisson":{label:"Poisson",test:k=>["saumon","thon","cabillaud"].includes(k)},
- "viande":{label:"Viande",test:k=>["poulet","boeuf hache","jambon","jambon blanc","jambon cru","lardons"].includes(k)},
+ "viande":{label:"Viande",test:k=>groundKeys.has(k)||["poulet","dinde","jambon","jambon blanc","jambon cru","lardons","chorizo","bacon"].includes(k)},
  "chocolat":{label:"Chocolat",test:k=>["chocolat","chocolat noir","chocolat au lait"].includes(k)}
 };
+const DISHES=[
+ {id:"pizza",label:"Pizza",format:"four",words:["pizza","pizzas","piza","pizza maison","pizza fine"]},
+ {id:"calzone",label:"Calzone",format:"four",words:["calzone","calzones","pizza fermee"]},
+ {id:"tarte",label:"Tarte salée",format:"four",words:["tarte","tartes","tarte salee","tarte fine"]},
+ {id:"quiche",label:"Quiche",format:"four",words:["quiche","quiches"]},
+ {id:"chausson",label:"Chaussons",format:"four",words:["chausson","chaussons","empanada","empanadas"]},
+ {id:"focaccia",label:"Focaccia",format:"four",words:["focaccia","focaccias"]},
+ {id:"galette",label:"Galettes",format:"poelee",words:["galette","galettes","naan","naans","flatbread"]},
+ {id:"crepe",label:"Crêpes",format:"poelee",words:["crepe","crepes"]},
+ {id:"burger",label:"Burger",format:"tartine",words:["burger","burgers","hamburger","hamburgers"]},
+ {id:"sandwich",label:"Sandwich",format:"tartine",words:["sandwich","sandwichs","sandwiches","panini","paninis"]},
+ {id:"croque",label:"Croque",format:"tartine",words:["croque","croques","croque monsieur","croque messieurs"]},
+ {id:"wrap",label:"Wraps",format:"wrap",words:["wrap","wraps","burrito","burritos"]},
+ {id:"tacos",label:"Tacos",format:"wrap",words:["tacos","taco"]},
+ {id:"pates",label:"Pâtes",format:"pates",words:["pates","pate alimentaire","spaghetti","spaghettis","tagliatelles","penne","fusilli"]},
+ {id:"lasagne",label:"Lasagnes",format:"four",words:["lasagne","lasagnes"]},
+ {id:"gratin",label:"Gratin",format:"four",words:["gratin","gratins"]},
+ {id:"omelette",label:"Omelette",format:"omelette",words:["omelette","omelettes"]},
+ {id:"salade",label:"Salade composée",format:"salade",words:["salade composee","salade","salades"]},
+ {id:"bowl",label:"Bowl",format:"bowl",words:["bowl","bowls","poke bowl","poke"]},
+ {id:"risotto",label:"Risotto",format:"poelee",words:["risotto","risottos"]},
+ {id:"soupe",label:"Soupe",format:"soupe",words:["soupe","soupes","veloute","veloutes"]},
+ {id:"poelee",label:"Poêlée",format:"poelee",words:["poelee","poelees","saute","sautes"]},
+ {id:"curry",label:"Curry",format:"mijote",words:["curry","currys"]},
+ {id:"brick",label:"Bricks",format:"four",words:["brick","bricks","brique","briques"]},
+ {id:"tartine",label:"Tartines",format:"tartine",words:["tartine","tartines","toast","toasts"]},
+ {id:"gnocchi",label:"Gnocchis",format:"pates",words:["gnocchi","gnocchis"]}
+];
+const dishEntries=DISHES.flatMap(d=>d.words.map(w=>({d,words:w.split(" ")}))).sort((a,b)=>b.words.length-a.words.length);
 function stripped(name){let n=norm(name),clean=n.replace(prefix,"").replace(suffix,"").replace(/^(?:du|des|de la|de l) /,"").trim();if(explicitPack(name))clean=clean.replace(/\s+\d+\s*(?:g|kg|ml|l)$/,"");return clean||n}
 function explicitPack(name){return prefix.test(norm(name))||suffix.test(norm(name))}
 function ingredientKey(name,known=[]){
@@ -38,13 +69,13 @@ function ingredientKey(name,known=[]){
 function asUnit(name,unit){return unit==="pièce"&&explicitPack(name)?"paquet":unit}
 function concept(name,key){let k=key(name);return groups[k]?{id:"group:"+k,label:groups[k].label,group:k}:{id:"food:"+k,label:name,key:k}}
 function hit(c,name,key){let k=key(name);return c.group?groups[c.group].test(k):c.key===k}
-const stop=new Set("a au aux avec et ou de du des d la le les l un une mon ma mes ton ta tes ce cette ces je j ai envie veux voudrais voudrais bien faire cuisiner manger ce soir midi pour en quelque chose truc plat repas recette recettes base version variante autour sur dans plus peu genre rajouter mettre utiliser tres plutot style s il te plait me donne donner".split(" "));
+const stop=new Set("a au aux avec et ou de du des d la le les l un une mon ma mes ton ta tes ce cette ces je j ai envie veux voudrais voudrais bien faire cuisiner manger ce soir midi pour en quelque chose truc plat repas recette recettes base version variante autour sur dans plus peu genre rajouter mettre utiliser tres plutot style s il te plait me donne donner petit petite petits petites simple facile express rapide vite maison gourmand gourmande original originale chaud chaude froid froide bon bonne sympa stp besoin qui donne donnent soir aujourd hui soir pourrais voudrais".split(" "));
 function phrase(s){return norm(s).replace(/^(?:ma|mon|mes|la|le|les|une|un) /,"")}
 function seqAt(tokens,words,pos){return words.every((word,j)=>tokens[pos+j]===word)}
 function distance(a,b){if(Math.abs(a.length-b.length)>1)return 2;if(a===b)return 0;let i=0,j=0,d=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++;continue}if(++d>1)return d;if(a.length===b.length){if(a[i]===b[j+1]&&a[i+1]===b[j]){i+=2;j+=2}else{i++;j++}}else if(a.length>b.length)i++;else j++}return d+(i<a.length||j<b.length?1:0)}
 function parse(text,recipes,foods,key){
- let tokens=norm(text).split(" ").filter(Boolean),taken=new Set(),bases=[],positive=[],negative=[],unknown=[];
- let recs=recipes.flatMap(r=>{let words=phrase(r.title).split(" "),loose=words.filter(w=>!["a","de","du","des","d","la","le","les"].includes(w));return [{r,words},...(loose.length>=2&&loose.length!==words.length?[{r,words:loose}]:[])]}).filter(x=>x.words.length>1||!foods.some(f=>key(f)===key(x.r.title))).sort((a,b)=>b.words.length-a.words.length);
+ let tokens=norm(text).split(" ").filter(Boolean),taken=new Set(),bases=[],positive=[],negative=[],unknown=[],dishes=[],excludedDishes=[];
+ let recs=recipes.flatMap(r=>{let words=phrase(r.title).split(" "),loose=words.filter(w=>!["a","de","du","des","d","la","le","les"].includes(w));return [{r,words},...(loose.length>=2&&loose.length!==words.length?[{r,words:loose}]:[])]}).filter(x=>!dishEntries.some(e=>e.words.join(" ")===x.words.join(" "))&&(x.words.length>1||!foods.some(f=>key(f)===key(x.r.title)))).sort((a,b)=>b.words.length-a.words.length);
  for(let i=0;i<tokens.length;i++){
   if(taken.has(i))continue;
   for(let rec of recs){if(seqAt(tokens,rec.words,i)&&rec.words.every((_,j)=>!taken.has(i+j))){rec.words.forEach((_,j)=>taken.add(i+j));if(!bases.some(x=>x.id===rec.r.id))bases.push(rec.r);break}}
@@ -61,6 +92,8 @@ function parse(text,recipes,foods,key){
   if(taken.has(i))continue;
   const word=tokens[i];if(word==="sans"||(word==="pas"&&tokens[i+1]==="de")){neg=true;continue}if(neg&&["avec","mais"].includes(word)){neg=false;continue}
   let exact=entries.find(e=>e.words.every((_,j)=>!taken.has(i+j))&&seqAt(tokens,e.words,i));
+  let dish=dishEntries.find(e=>e.words.every((_,j)=>!taken.has(i+j))&&seqAt(tokens,e.words,i));
+  if(dish&&(!exact||dish.words.length>exact.words.length||(dish.words.length===exact.words.length&&!dishes.length))){let pool=neg?excludedDishes:dishes;if(!pool.some(x=>x.id===dish.d.id))pool.push(dish.d);i+=dish.words.length-1;continue}
   if(exact){push(exact.c);i+=exact.words.length-1;continue}
   if(stop.has(word)||/^\d+$/.test(word)||["sachet","sachets","paquet","paquets","pot","pots","boite","boites","g","kg","ml","l"].includes(word))continue;
   // Spelling tolerance is ONLY for wishes. A typo cannot silently mark a
@@ -69,7 +102,7 @@ function parse(text,recipes,foods,key){
   let unique=[...new Map(fuzzy.map(e=>[e.c.id,e.c])).values()];
   if(unique.length===1)push(unique[0]);else unknown.push(word);
  }
- return {bases,positive,negative,unknown:[...new Set(unknown)]};
+ return {bases,positive,negative,dishes,excludedDishes,unknown:[...new Set(unknown)]};
 }
 function isDough(r){let t=phrase(r.title);return t==="pate"||/\bpate (?:a tout faire|tout faire|maison|a pizza|a tarte|brisee|feuilletee|a pain|a naan|a chaussons|a galettes|a wrap|a wraps|a focaccia|express|universelle|polyvalente)\b/.test(t)}
 function fingerprint(x){let h=2166136261;for(let c of x){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return (h>>>0).toString(36)}
@@ -135,5 +168,5 @@ function variants(base,wanted,available,{prepare=true,key,cat,servings=2}={}){
  }
  return results;
 }
-window.CHEF_LANGUAGE={norm,ingredientKey,explicitPack,asUnit,EXTRA,concept,hit,parse,isDough,variants};
+window.CHEF_LANGUAGE={norm,ingredientKey,explicitPack,asUnit,EXTRA,concept,hit,parse,isDough,variants,DISHES,isCheese:k=>cheeseKeys.has(k),isGround:k=>groundKeys.has(k)};
 })();
