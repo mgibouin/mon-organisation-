@@ -81,7 +81,7 @@ function dayKinds(d){return ["lunch","dinner"].filter(k=>kinds().includes(k)||st
 function weekSlots(){return Array.from({length:7},(_,i)=>addDays(week,i)).flatMap(d=>dayKinds(d).map(k=>({date:d,kind:k,id:slotKey(d,k)})))}
 function reservedStock(except=""){let stock=freshStock();for(const slot of weekSlots()){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(r&&!p.cooked&&slot.id!==except)stock=reduceStock(stock,r,p.servings)}return stock}
 function score(r,stock,servings,used){let a=matching(r,servings,stock),favorite=state.favorites.includes(r.id)?10:0,tagBonus=r.tags.filter(t=>state.prefs.likes.includes(t)).length*5,expiryBonus=state.pantry.filter(x=>x.expiry&&x.expiry>=dateKey()&&x.expiry<=addDays(dateKey(),3)&&r.ingredients.some(i=>key(i.name)===key(x.name))).length*4;return a.ratio*100-a.missing.length*2+favorite+tagBonus+expiryBonus-(used.has(r.id)?120:0)+Math.random()*1.5}
-function recipePool(){return allRecipes().filter(compatible)}
+function recipePool(){return allRecipes().filter(r=>compatible(r)&&!r.tags.includes("Dessert"))}
 function generateWeek(replace=false){
  let pool=recipePool();if(!pool.length){toast("Aucune recette compatible. Ajuste tes préférences.",true);return}
  let targets=weekSlots().filter(slot=>{let p=state.plans[slot.id];return kinds().includes(slot.kind)&&(!p||(replace&&!p.cooked))});
