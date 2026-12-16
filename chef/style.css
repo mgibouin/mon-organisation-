@@ -187,3 +187,27 @@ body[data-page="home"]{background:#f6f6f3}body[data-page="home"] main{max-width:
 .quick-foods .field{gap:5px}.quick-foods textarea{background:#fff;font-size:16px;min-height:68px;resize:vertical}
 .quick-foods>.btn{justify-self:start;background:#fff;border-color:#e5d7ab}.quick-foods>small{font-size:11px;color:#735d36;line-height:1.4}
 .ingredient-edit-status{font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+
+/* The weekly view renders the very same journal entries, not duplicate plans. */
+.meal-slot.logged-slot{background:#edf4e9;border-color:#cddfc7;gap:8px;min-height:110px}
+.week-logged-head{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
+.week-logged-head .slot-type{color:#52634f}
+.week-logged-mark{display:inline-flex;align-items:center;gap:3px;padding:4px 7px;background:#d7e8d0;color:#315d3b;border-radius:20px;font-size:10px;font-weight:750;white-space:nowrap;line-height:1.2}
+.week-logged-mark .nav-icon{width:12px;height:12px}
+.week-journal-list{display:grid;gap:6px;min-width:0}
+.week-journal-entry{border:1px solid #dfe9da;background:#fff;border-radius:13px;width:100%;display:flex;align-items:center;text-align:left;gap:8px;padding:8px;min-width:0;min-height:46px;color:#242b24}
+.week-journal-entry .food-thumb{width:35px;height:35px;flex:0 0 35px;border-radius:9px}
+.week-journal-entry>span:not(.food-thumb){min-width:0;flex:1}
+.week-journal-entry strong{display:block;font-size:12px;font-weight:720;line-height:1.3;overflow-wrap:anywhere}
+.week-journal-entry small{display:block;font-size:10px;color:#657263;line-height:1.35;margin-top:3px}
+.week-journal-entry>.nav-icon{width:13px;height:13px;flex-shrink:0;color:#55734e}
+.week-log-add.btn{align-self:flex-start;border:0;background:#dcebd6;color:#38573a;font-size:11px;min-height:31px;padding:5px 10px}
+.week-log-add.btn .nav-icon{width:14px;height:14px}
+.week-original-plan{border-top:1px solid #d4dfd1;padding-top:7px;display:grid;gap:4px}
+.week-original-caption{font-size:10px;font-weight:650;color:#687065}
+.week-original-recipe{font-size:11px;text-align:left;line-height:1.3;overflow-wrap:anywhere;color:#53634e;background:transparent;border:0;padding:0}
+.week-original-plan .slot-actions{align-items:center}
+.week-original-plan .icon-btn{width:29px;height:29px}
+.week-stock-note .btn{font-size:10px;min-height:30px;padding:5px 8px;white-space:normal}
+.meal-slot.empty .week-empty-note{color:#52744f;font-size:11px}
+@media(max-width:760px){.week-journal-entry{gap:5px;padding:7px 5px}.week-journal-entry .food-thumb{width:30px;height:30px;flex-basis:30px}.week-journal-entry>.nav-icon{display:none}.week-journal-entry strong{font-size:11px}.week-logged-mark{font-size:9px}.week-logged-head{gap:4px}.meal-slot.logged-slot{padding:9px}.week-log-add.btn{min-height:32px}.week-stock-note .btn{font-size:10px}}

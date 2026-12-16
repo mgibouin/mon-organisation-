@@ -125,7 +125,7 @@ function plannedExpiryPriorities(slots=weekSlots()){
  const items=soonItems().map(p=>({...p,left:p.qty*factor(p.unit)})),result=new Map();
  if(week<monday())return result;
  for(const slot of slots){
-  let plan=state.plans[slot.id],r=plan&&getRecipe(plan.recipeId);if(!r||plan.cooked)continue;
+  let plan=state.plans[slot.id],r=plan&&getRecipe(plan.recipeId);if(!r||!pendingPlan(slot.id))continue;
   const hits=[];
   for(const i of r.ingredients){let left=adjust(i,r,plan.servings)*factor(i.unit);for(const p of items){
    if(left<=1e-6)break;if(p.left<=1e-6||stockKey(p.name,p.unit)!==stockKey(i.name,i.unit))continue;
@@ -168,9 +168,10 @@ function allowed(r){return !state.prefs.avoid.some(a=>recipeAllIngredients(r).so
 function compatible(r){return allowed(r)&&r.time<=state.prefs.maxTime}
 function kinds(){return JOURNAL_KINDS.filter(x=>state.prefs.mealKinds.includes(x))}
 const kindLabel=k=>k==="breakfast"?"Petit-déj":k==="lunch"?"Midi":"Soir",slotKey=(d,k)=>d+"|"+k;
-function dayKinds(d){return JOURNAL_KINDS.filter(k=>kinds().includes(k)||state.plans[slotKey(d,k)])}
+function dayKinds(d){return JOURNAL_KINDS.filter(k=>kinds().includes(k)||state.plans[slotKey(d,k)]||slotHasJournal(slotKey(d,k)))}
+function pendingPlan(slot){let p=state.plans[slot];return !!p&&!p.cooked&&!slotHasJournal(slot)}
 function weekSlots(){return Array.from({length:7},(_,i)=>addDays(week,i)).flatMap(d=>dayKinds(d).map(k=>({date:d,kind:k,id:slotKey(d,k)})))}
-function reservedStock(except=""){let lots=stockLots();for(const slot of weekSlots()){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(r&&!p.cooked&&slot.id!==except)allocateLots(lots,r,p.servings,effectiveDay(slot.date))}return stockFromLots(lots,except?effectiveDay(except.split("|")[0]):dateKey())}
+function reservedStock(except=""){let lots=stockLots();for(const slot of weekSlots()){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(r&&pendingPlan(slot.id)&&slot.id!==except)allocateLots(lots,r,p.servings,effectiveDay(slot.date))}return stockFromLots(lots,except?effectiveDay(except.split("|")[0]):dateKey())}
 function formatPrefsHTML(name,selected){return '<div class="picker-row format-options">'+FORMATS.map(f=>'<label title="'+h(f.hint)+'"><input type="checkbox" name="'+h(name)+'" value="'+h(f.id)+'" '+(selected.includes(f.id)?"checked":"")+'>'+h(f.label)+'</label>').join("")+'</div>'}
 function ideaStart(mode="taste",slot="",base=""){ideaMode=mode;ideaPendingSlot=slot;ideaBaseId=base;ideaPrepared=false;ideaInterpretation=null;ideaMeal=slot?slot.split("|")[1]:ideaMeal;ideaForm="";ideaResults=[];ideaMessage="";ideaServings=state.prefs.servings;ideaTime=state.prefs.maxTime;setPage("atelier")}
 function personalPreferenceText(meal){let types=mealFormats(meal);return types.length?types.map(id=>FORMATS.find(f=>f.id===id)?.label).filter(Boolean).join(" · "):"Tous les types de plats"}
@@ -259,27 +260,28 @@ function interpretationHTML(){
 function startVariant(id){
  let r=getRecipe(id);if(!r)return;dismiss();ideaWant="";ideaStart("taste",ideaPendingSlot,id);
 }
-function setPage(p){if(p!=="atelier")ideaPendingSlot="";if(p==="home"&&page!=="home")homeDate=dateKey();page=p;render();window.scrollTo({top:0,behavior:"instant"})}
+function setPage(p){if(p!=="atelier")ideaPendingSlot="";if(p==="home"&&page!=="home")homeDate=dateKey();if(p==="week"&&page==="home")week=monday(homeDate);page=p;render();window.scrollTo({top:0,behavior:"instant"})}
 function pageHead(over,title,desc,actions=""){return '<header class="page-head"><div class="intro"><h1>'+h(title)+'</h1><p>'+h(desc)+'</p></div><div class="actions">'+actions+'</div></header>'}
 function empty(ico,title,desc,action=""){return '<div class="empty-state"><div class="empty-symbol">'+icon(ico)+'</div><h3>'+h(title)+'</h3><p>'+h(desc)+'</p>'+action+'</div>'}
 function summary(label,val,ico,note="",green=false){return '<div class="card summary"><div class="summary-marker '+(green?"green":"")+'">'+icon(ico)+'</div><div><strong>'+h(val)+'</strong><small>'+h(label)+'</small>'+(note?'<small>'+h(note)+'</small>':"")+'</div></div>'}
 function weekPicker(){return '<div class="week-switch">'+iconButton("left","prev-week","Semaine précédente")+'<strong>'+h(weekLabel(week))+'</strong>'+iconButton("right","next-week","Semaine suivante")+'</div>'}
 function weekPage(){
- const slots=weekSlots(),filled=slots.filter(s=>state.plans[s.id]),cooked=filled.filter(s=>state.plans[s.id].cooked).length,checked=state.shopping.filter(x=>x.checked).length;
- let lots=stockLots(),availability={},priorities=plannedExpiryPriorities(slots);for(const slot of slots){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(r&&!p.cooked){let day=effectiveDay(slot.date);availability[slot.id]=matching(r,p.servings,stockFromLots(lots,day));allocateLots(lots,r,p.servings,day)}}
+ const slots=weekSlots(),filled=slots.filter(s=>state.plans[s.id]),logged=slots.filter(s=>slotHasJournal(s.id)),occupied=slots.filter(s=>state.plans[s.id]||slotHasJournal(s.id)),unloggedPlans=filled.filter(s=>!slotHasJournal(s.id)),cooked=unloggedPlans.filter(s=>state.plans[s.id].cooked).length,checked=state.shopping.filter(x=>x.checked).length;
+ let lots=stockLots(),availability={},priorities=plannedExpiryPriorities(slots);for(const slot of slots){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(r&&pendingPlan(slot.id)){let day=effectiveDay(slot.date);availability[slot.id]=matching(r,p.servings,stockFromLots(lots,day));allocateLots(lots,r,p.servings,day)}}
  let ready=Object.values(availability).filter(m=>m.ready).length;
  let days=Array.from({length:7},(_,i)=>{let d=addDays(week,i);const mealHtml=dayKinds(d).map(k=>{
-  let id=slotKey(d,k),p=state.plans[id],r=p&&getRecipe(p.recipeId);
-  if(!r)return '<div class="meal-slot empty"><div class="slot-type">'+kindLabel(k)+'</div>'+button("Choisir une recette","choose-slot","ghost small",{slot:id},"plus")+'</div>';
+  let id=slotKey(d,k),p=state.plans[id],r=p&&getRecipe(p.recipeId),entries=journalEntriesForSlot(id);
+  if(entries.length)return journalWeekSlot(id,k,entries,p,r);
+  if(!r)return '<div class="meal-slot empty"><div class="slot-type">'+kindLabel(k)+'</div>'+button("Choisir une recette","choose-slot","ghost small",{slot:id},"plus")+(d<=dateKey()?button("Noter un repas","journal-add","ghost small week-empty-note",{slot:id},"check"):'')+'</div>';
   let priority=priorities.get(id),match=availability[id],status=p.cooked?"Cuisiné":match?.ready?"Tout est disponible":(match?.missing.length||0)+" ingrédient"+((match?.missing.length||0)>1?"s":"")+" à prévoir";
   return '<div class="meal-slot '+(p.cooked?"cooked":priority?"urgent-slot"+(priority.late?" late-slot":""):"")+'"><div class="slot-type">'+kindLabel(k)+'</div><button style="text-align:left;background:none;padding:0" data-action="recipe-detail" data-id="'+h(r.id)+'" data-servings="'+p.servings+'"><h3>'+h(r.title)+'</h3></button><span class="slot-meta">'+r.time+' min · '+p.servings+' pers.</span><span class="slot-status '+(!p.cooked&&!match?.ready?"missing":"")+'">'+h(status)+'</span>'+(priority?'<div class="slot-expiry">'+icon("clock")+h(priority.late?"À avancer avant la date limite":"À cuisiner en priorité")+'</div>':"")+'<div class="slot-actions">'+(d<=dateKey()&&!state.journal.some(e=>e.planSlot===id&&e.recipe.id===r.id)?button("Noter","journal-from-plan","secondary small",{slot:id},"plus"):'')+(p.cooked?button("Retirer","remove-slot","secondary small",{slot:id}):button("Cuisiné","cook-slot","gold small",{slot:id},"check")+button("Changer","choose-slot","secondary small",{slot:id})+iconButton("trash","remove-slot","Retirer ce repas",{slot:id}))+'</div></div>';
  }).join("");
  return '<section class="day-card '+(d===dateKey()?"today":"")+'"><div class="day-heading"><strong>'+h(dayName(d))+'</strong><span>'+dateFrom(d).getDate()+'</span></div><div class="day-slots '+(dayKinds(d).length===1?"single":"")+'">'+mealHtml+'</div></section>'}).join("");
- return pageHead("À table","Ma semaine","Des repas qui te ressemblent, pensés à partir de ce que tu as déjà.",weekPicker()+button("Aujourd’hui","current-week","secondary")+(kinds().length<3?button("Afficher les 3 repas","show-all-meals","secondary"):"")+button("Préférences","nav","secondary",{page:"settings"},"settings"))+
- '<div class="summary-grid">'+summary("Repas planifiés",filled.length+"/"+slots.length,"week")+summary("Repas prêts à cuisiner",ready,"utensils",cooked?cooked+" déjà cuisiné(s)":"",true)+summary("Produits en stock",state.pantry.length+checked,"fridge")+'</div>'+priorityPanel(priorities)+
+ return pageHead("À table","Ma semaine","Tes repas notés et tes recettes prévues, réunis dans ta semaine.",weekPicker()+button("Aujourd’hui","current-week","secondary")+(kinds().length<3?button("Afficher les 3 repas","show-all-meals","secondary"):"")+button("Préférences","nav","secondary",{page:"settings"},"settings"))+
+ '<div class="summary-grid">'+summary("Repas de la semaine",occupied.length+"/"+slots.length,"week",logged.length+" noté"+(logged.length>1?"s":"")+" · "+unloggedPlans.length+" prévu"+(unloggedPlans.length>1?"s":""))+summary("Repas prêts à cuisiner",ready,"utensils",cooked?cooked+" déjà cuisiné(s)":"",true)+summary("Produits en stock",state.pantry.length+checked,"fridge")+'</div>'+priorityPanel(priorities)+
  '<section class="hero"><div class="hero-info"><h2>Compose ta semaine</h2><p>Pioche dans ton carnet ou imagine une recette dans l’Atelier, puis ajoute les ingrédients manquants à tes courses.</p></div><div class="hero-actions">'+button("Imaginer une recette","atelier-start","gold",{mode:"taste"},"spark")+button("Mon carnet","open-notebook","secondary",{},"recipe")+'</div></section>'+
  '<div class="section-title"><h2>Mon planning</h2><div class="actions">'+button("Ingrédients manquants","week-missing","secondary",{ },"cart")+(filled.some(s=>!state.plans[s.id].cooked)?button("Vider les repas prévus","clear-week","ghost small",{},"trash"):"")+'</div></div><div class="week-grid">'+days+'</div>'+
- '<div class="card space-top"><div class="card-head"><div><h2>Préparer les courses</h2><p>Ajoute uniquement ce qu’il manque pour tes repas de la semaine. Chef tient compte du stock et des achats déjà sur ta liste.</p></div></div>'+button("Ajouter les ingrédients manquants","week-missing","gold",{},"cart")+'</div>';
+ '<div class="card space-top"><div class="card-head"><div><h2>Préparer les courses</h2><p>Ajoute ce qu’il manque pour les repas encore prévus. Les repas déjà notés ne sont pas ajoutés aux courses.</p></div></div>'+button("Ajouter les ingrédients manquants","week-missing","gold",{},"cart")+'</div>';
 }
 function itemRows(items,mode){
  const groups=CATS.map(c=>[c,items.filter(i=>i.cat===c)]).filter(x=>x[1].length);
@@ -375,7 +377,7 @@ function storeShopping(notify=true){let checked=state.shopping.filter(x=>x.check
  state.shopping=state.shopping.filter(x=>!x.checked);if(notify)persist(checked.length+" achat(s) rangé(s) dans ton stock.");return checked.length;
 }
 function missingForWeek(){let lots=stockLots(),needed=new Map();
- for(let slot of weekSlots()){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(!r||p.cooked)continue;let day=effectiveDay(slot.date),m=matching(r,p.servings,stockFromLots(lots,day));allocateLots(lots,r,p.servings,day);for(let i of m.missing){let k=stockKey(i.name,i.unit),q=i.missing*factor(i.unit);if(!needed.has(k))needed.set(k,{name:i.name,unit:family(normalizedUnit(i.name,i.unit)),qty:0});needed.get(k).qty+=q}}
+ for(let slot of weekSlots()){let p=state.plans[slot.id],r=p&&getRecipe(p.recipeId);if(!r||!pendingPlan(slot.id))continue;let day=effectiveDay(slot.date),m=matching(r,p.servings,stockFromLots(lots,day));allocateLots(lots,r,p.servings,day);for(let i of m.missing){let k=stockKey(i.name,i.unit),q=i.missing*factor(i.unit);if(!needed.has(k))needed.set(k,{name:i.name,unit:family(normalizedUnit(i.name,i.unit)),qty:0});needed.get(k).qty+=q}}
  return [...needed.values()].map(i=>({...i,qty:num(i.qty)}));
 }
 function shoppingOutstanding(items){let planned=new Map();for(let x of state.shopping.filter(x=>!x.checked)){let k=stockKey(x.name,x.unit);planned.set(k,(planned.get(k)||0)+x.qty*factor(x.unit))}
@@ -383,7 +385,7 @@ function shoppingOutstanding(items){let planned=new Map();for(let x of state.sho
 }
 function addShopping(items){let outstanding=shoppingOutstanding(items);for(let i of outstanding){let existing=state.shopping.find(x=>!x.checked&&key(x.name)===key(i.name)&&x.unit===i.unit);if(existing)existing.qty=num(existing.qty+i.qty);else state.shopping.push({id:uid(),name:canonical(i.name),qty:num(i.qty),unit:normalizedUnit(i.name,i.unit),cat:catFor(i.name),checked:false})}persist(outstanding.length?outstanding.length+" ingrédient(s) ajouté(s) aux courses.":"Tout est déjà disponible ou sur ta liste.");return outstanding.length}
 function missingDialog(){let items=missingForWeek(),out=shoppingOutstanding(items);
- openDialog("Courses de ma semaine",!items.length?'<p class="muted">Aucun ingrédient manquant pour les repas planifiés non cuisinés. Si ta semaine est vide, commence par ajouter des repas.</p>':'<p class="muted" style="margin-bottom:13px">Les quantités tiennent compte des repas planifiés et de tes provisions utilisables à la date du repas.</p>'+items.map(i=>'<div class="ingredient-line"><strong>'+h(i.name)+'</strong><span>'+h(qtyText(i.qty,i.unit))+'</span></div>').join("")+'<p class="muted space-top">'+(out.length?out.length+' produit(s) à ajouter en plus de ta liste actuelle.':"Tous ces produits sont déjà sur ta liste de courses.")+'</p>',button("Fermer","close-dialog")+ (out.length?submitBtn("Ajouter à ma liste"):""),()=>{dismiss();addShopping(items)});
+ openDialog("Courses de ma semaine",!items.length?'<p class="muted">Aucun ingrédient manquant pour tes repas encore prévus. Les repas notés ou cuisinés sont exclus.</p>':'<p class="muted" style="margin-bottom:13px">Les quantités tiennent compte des repas encore prévus et de tes provisions utilisables. Les repas déjà notés sont exclus.</p>'+items.map(i=>'<div class="ingredient-line"><strong>'+h(i.name)+'</strong><span>'+h(qtyText(i.qty,i.unit))+'</span></div>').join("")+'<p class="muted space-top">'+(out.length?out.length+' produit(s) à ajouter en plus de ta liste actuelle.':"Tous ces produits sont déjà sur ta liste de courses.")+'</p>',button("Fermer","close-dialog")+ (out.length?submitBtn("Ajouter à ma liste"):""),()=>{dismiss();addShopping(items)});
 }
 function recipeDialog(id,servings=state.prefs.servings){let r=getRecipe(id);if(!r)return;servings=Math.max(1,Math.min(12,Number(servings)||state.prefs.servings));let m=matching(r,servings),isDraft=(drafts.has(id)||state.plannedRecipes.some(r=>r.id===id))&&!allRecipes().some(x=>x.id===id),n=calculateNutrition(r,servings);
  if(detailRecipeId!==id){detailRecipeId=id;nutritionScope=id==="cookies-beurre-noisette"?"cookie":"portion"}
@@ -461,14 +463,14 @@ function handleAction(b){const a=b.dataset.action,d=b.dataset,id=d.id,s=d.slot,m
  case "journal-view":journalView(id);break;
  case "journal-edit":{let e=journalEntry(id);if(e){if(e.source==="manual")journalManualDialog(journalSlot(e.date,e.kind),e);else journalRecipeDialog(e.recipe,journalSlot(e.date,e.kind),e)}break}
  case "journal-save":{let e=journalEntry(id);if(e&&journalSaveSnapshot(e)){persist("Recette enregistrée dans ton carnet.");if($("#dialog").open)journalView(id)}else toast("Cette recette est déjà dans ton carnet.");break}
- case "journal-delete":{let e=journalEntry(id);if(e)confirmDialog("Supprimer cette entrée ?","Seul ce repas noté sera retiré. La recette et le planning restent inchangés.",()=>{state.journal=state.journal.filter(x=>x.id!==id);dismiss();persist("Entrée retirée.")},"Supprimer");break}
+ case "journal-delete":{let e=journalEntry(id);if(e)confirmDialog("Supprimer cette entrée ?","Ce repas disparaîtra du journal et de la semaine. Les recettes prévues, le carnet et le stock restent inchangés.",()=>{state.journal=state.journal.filter(x=>x.id!==id);dismiss();persist("Entrée retirée.")},"Supprimer");break}
  case "expiry-details":expiryDetails();break;
  case "expiry-stock":dismiss();pantrySearch="";setPage("pantry");break;
  case "expiry-ideas":dismiss();ideaWant="";ideaStart("stock");buildIdeas();break;
  case "move-slot":moveSlot(s);break;
  case "prev-week":week=addDays(week,-7);render();break;case "next-week":week=addDays(week,7);render();break;case "current-week":week=monday();render();break;
  case "show-all-meals":state.prefs.mealKinds=[...JOURNAL_KINDS];persist("Les trois repas sont affichés.");break;
- case "clear-week":confirmDialog("Vider les repas prévus ?","Retire uniquement les repas non cuisinés de cette semaine. Tes recettes et ton historique cuisiné restent en place.",()=>{for(const slot of weekSlots())if(state.plans[slot.id]&&!state.plans[slot.id].cooked)delete state.plans[slot.id];persist("Repas prévus retirés.")},"Vider");break;
+ case "clear-week":confirmDialog("Vider les repas prévus ?","Retire uniquement les recettes prévues et non cuisinées. Les repas notés dans ton journal restent visibles dans la semaine.",()=>{for(const slot of weekSlots())if(state.plans[slot.id]&&!state.plans[slot.id].cooked)delete state.plans[slot.id];persist("Repas prévus retirés.")},"Vider");break;
  case "open-notebook":recipeFilter="saved";recipeTag="";recipeSearch="";setPage("recipes");break;
  case "atelier-start":dismiss();ideaStart(mode||"taste",d.slot||"");break;
  case "idea-mode":ideaMode=mode;ideaResults=[];ideaMessage="";ideaInterpretation=null;render();break;
