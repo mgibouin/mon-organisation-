@@ -8,7 +8,7 @@ window.CHEF_CATALOG = {
  "Épicerie sucrée": ["Cassonade","Sucre blanc","Levure chimique","Chocolat"],
  "Surgelés": ["Petits pois"]
 };
-window.CHEF_TAGS = ["Rapide","Végétarien","Poulet","Poisson","Pâtes","Au four","Batch cooking","Bowl","Cuisine du monde","Économique","Dessert","Wraps","Salades","Tartines","Poêlées","Soupes","Gratins","Plats mijotés"];
+window.CHEF_TAGS = ["Petit-déjeuner","Rapide","Végétarien","Poulet","Poisson","Pâtes","Au four","Batch cooking","Bowl","Cuisine du monde","Économique","Dessert","Wraps","Salades","Tartines","Poêlées","Soupes","Gratins","Plats mijotés"];
 const R=(id,title,time,tags,ingredients,steps)=>({id,title,time,tags,ingredients:ingredients.map(([name,qty,unit])=>({name,qty,unit})),steps,baseServings:2});
 window.CHEF_RECIPES = [
  R("wrap-poulet","Wraps poulet, patate douce & chèvre",25,["Rapide","Poulet","Wraps"],[["Wrap",4,"pièce"],["Poulet",250,"g"],["Patate douce",300,"g"],["Salade",80,"g"],["Fromage frais",80,"g"],["Chèvre",60,"g"]],["Couper la patate douce en petits cubes, les faire dorer à la poêle avec un filet d’huile et un peu de paprika, jusqu’à ce qu’ils soient tendres.","Découper le poulet en lamelles et les cuire à cœur dans une poêle chaude. Assaisonner.","Tartiner les wraps de fromage frais, ajouter salade, poulet, patate douce et chèvre émietté. Rouler et servir."]),
