@@ -41,6 +41,9 @@ Object.assign(aliases,{
 });
 // Match full food names/aliases first. A unique single-letter typo is allowed
 // only on single words; never infer a complex dish or an unknown brand.
+Object.assign(aliases,{"fromage rapee":"fromage rape","fromage rapes":"fromage rape","fromage rapées":"fromage rape","steack hache":"boeuf hache","steacks haches":"boeuf hache","steak haches":"boeuf hache","steaks hache":"boeuf hache","steaks haches":"boeuf hache","steaks haches de boeuf":"boeuf hache","steaks haches 5":"boeuf hache 5","steaks haches 15":"boeuf hache 15","buche de chevre":"chevre","chevre en buche":"chevre","chevre en rondelles":"chevre","creme fraiche a 15":"creme fraiche legere","creme fraiche 15 pour cent":"creme fraiche legere","sauce tomate nature":"sauce tomate"});
+const official=(window.CHEF_CIQUAL||[]).map(([code,name,kcal,p,g,f,portion])=>({key:"ciqual:"+code,label:name,row:[kcal,p,g,f],portion,method:"ciqual",code}));
+const officialNames=new Map(official.map(x=>[norm(x.label),x]));
 const keys=Object.keys(data);
 function label(k){return labels[k]||k.charAt(0).toUpperCase()+k.slice(1)}
 function oneEdit(a,b){
@@ -57,6 +60,7 @@ function recognize(name){
  // A product qualified as bio / organic may be estimated by its otherwise exact generic profile.
  options.push(...options.map(x=>x.replace(/ (?:bio|biologique)$/,"")));
  for(let candidate of options){let k=exact(candidate)||exact(candidate.replace(/s$/,""));if(k)return {key:k,label:label(k),row:data[k],method:n===k?"exact":"alias"}}
+ for(let candidate of options){const found=officialNames.get(candidate);if(found)return found}
  let word=options[1];if(!/^[a-z]{5,}$/.test(word))return null;
  let candidates=new Set();
  for(let term of [...keys,...Object.keys(aliases)])if(/^[a-z]{5,}$/.test(term)&&oneEdit(word,term)){let k=exact(term);if(k)candidates.add(k)}
@@ -95,7 +99,7 @@ function parseFoods(input){
  return raw.split(/\r?\n|;|\+|\s+et\s+|,(?!\d)|(?<!\d),/i).map(parseFood).filter(Boolean).slice(0,40);
 }
 function validOverride(v){return Array.isArray(v)&&v.length===4&&v.every(x=>typeof x==='number'&&Number.isFinite(x)&&x>=0)}
-function ingredient(i){let recognition=recognize(i.name),row=recognition?.row,v=validOverride(i.nutrition)?i.nutrition:row?.slice(0,4);let qty=Number(i.qty),u=window.CHEF_LANGUAGE.asUnit(i.name,i.unit),grams=null,approx=false;
+function ingredient(i){let recognition=recognize(i.name),row=recognition?.row,v=validOverride(i.nutrition)?i.nutrition:row?.slice(0,4);let qty=Number(i.qty),u=window.CHEF_LANGUAGE.asUnit(i.name,i.unit),grams=null,approx=!!i.estimatedQuantity;
  if(!Number.isFinite(qty)||qty<=0)return {known:false,reason:'Quantité à préciser'};
  if(u==='g')grams=qty;else if(u==='kg')grams=qty*1000;else if(Number.isFinite(i.gramsPerUnit)&&i.gramsPerUnit>0)grams=qty*i.gramsPerUnit;else if(u==='pièce'&&row?.[4]){grams=qty*row[4];approx=true}else if(['ml','l','c. à s.','c. à c.'].includes(u)&&row?.[5]){grams=qty*({ml:1,l:1000,'c. à s.':15,'c. à c.':5}[u])*row[5];approx=true}else if(u==='paquet'&&row?.[6]){grams=qty*row[6];approx=true}else if(u==='botte'&&row?.[7]){grams=qty*row[7];approx=true}
  if(!v||grams===null)return {known:false,reason:!v?'Aliment non reconnu · ajoute les valeurs de l’étiquette':'Poids à préciser',grams,recognition};
@@ -106,5 +110,5 @@ function calculate(r,servings=r.baseServings,getRecipe){const total=[0,0,0,0],un
  for(let i of items){let result=ingredient(i);rows.push({...i,...result});if(!result.known)unknown.push({name:i.name,reason:result.reason});else result.values.forEach((v,j)=>total[j]+=v)}
  return {total,per:total.map(v=>v/servings),rows,unknown,known:rows.length-unknown.length,complete:!unknown.length,approx:rows.some(i=>i.approx)};
 }
-window.CHEF_NUTRITION={lookup,recognize,parseFoods,labels,label,ingredient,calculate,data,validOverride};
+window.CHEF_NUTRITION={lookup,recognize,parseFoods,labels,label,ingredient,calculate,data,aliases,official,validOverride};
 })();

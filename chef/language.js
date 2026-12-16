@@ -170,5 +170,5 @@ function variants(base,wanted,available,{prepare=true,key,cat,servings=2}={}){
  }
  return results;
 }
-window.CHEF_LANGUAGE={norm,ingredientKey,explicitPack,asUnit,EXTRA,concept,hit,parse,isDough,variants,DISHES,isCheese:k=>cheeseKeys.has(k),isGround:k=>groundKeys.has(k)};
+window.CHEF_LANGUAGE={norm,aliases,ingredientKey,explicitPack,asUnit,EXTRA,concept,hit,parse,isDough,variants,DISHES,isCheese:k=>cheeseKeys.has(k),isGround:k=>groundKeys.has(k)};
 })();
