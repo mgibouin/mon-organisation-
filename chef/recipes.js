@@ -2,7 +2,7 @@
 window.CHEF_CATALOG = {
  "Fruits et légumes": ["Tomate","Tomates cerises","Salade","Concombre","Avocat","Citron","Oignon","Oignon rouge","Ail","Patate douce","Pomme de terre","Courgette","Carotte","Poivron","Champignon","Épinards","Brocoli","Poire","Pomme","Poireau","Haricots verts","Persil","Basilic","Coriandre"],
  "Viandes et poissons": ["Poulet","Saumon","Bœuf haché","Thon","Cabillaud","Jambon","Lardons"],
- "Frais et œufs": ["Œuf","Chèvre","Fromage frais","Feta","Mozzarella","Parmesan","Crème fraîche","Yaourt grec","Lait","Beurre","Emmental"],
+ "Frais et œufs": ["Œuf","Chèvre","Fromage frais","Feta","Mozzarella","Parmesan","Crème fraîche","Yaourt grec","Skyr","Lait","Beurre","Emmental"],
  "Épicerie salée": ["Wrap","Riz","Pâtes","Quinoa","Semoule","Gnocchi","Pois chiches","Lentilles corail","Haricots rouges","Haricots blancs","Tomates concassées","Lait de coco","Pain","Pâte brisée","Sauce soja","Moutarde","Bouillon","Farine","Maïs","Nouilles"],
  "Placard et assaisonnements": ["Huile d’olive","Sel","Poivre","Paprika","Curry","Cumin","Herbes de Provence","Miel","Vinaigre","Piment","Gingembre"],
  "Épicerie sucrée": ["Cassonade","Sucre blanc","Levure chimique","Chocolat"],

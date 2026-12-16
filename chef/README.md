@@ -26,3 +26,10 @@ Exporter un fichier JSON dans les paramètres avant réinstallation ou changemen
 puis importer ce fichier dans Chef. Aucun service de synchronisation n'est configuré.
 
 Les créations de l’Atelier sont des compositions à base de familles de plats et d’associations d’ingrédients reconnues, générées localement. Elles ne dépendent pas d’une IA en ligne ; les ingrédients et temps sont indicatifs et modifiables.
+
+## Version 7 — Carnet visuel et nutrition
+
+- Direction artistique claire, cartes blanches, accents pastel et barre de navigation horizontale conservée sur mobile. Les images du sprite `food-inspiration.webp` sont des photos d'inspiration générées, associées à des familles de plats (pas des photos des recettes personnelles).
+- `nutrition.js` calcule l'énergie (kcal), les protéines, les glucides disponibles (hors fibres) et les fibres, à partir de 183 profils génériques arrondis par 100 g et des quantités. Le calcul est local, sans compte ni API. Ce n'est pas un import exhaustif ou certifié de Ciqual. Référence de méthodologie et valeurs de comparaison : [Anses-Ciqual](https://ciqual.anses.fr/). Les féculents secs sont supposés pesés secs, les légumineuses en conserve égouttées. Les poids usuels à la pièce et densités sont approximatifs. Les éléments inconnus sont identifiés, et seuls les ingrédients connus contribuent aux résultats partiels.
+- Les ingrédients disposent de `gramsPerUnit` (poids pour une unité, hors g/kg) et `nutrition` (les quatre valeurs de l'étiquette par 100 g, dans l'ordre kcal/protéines/glucides/fibres), facultatifs. Les nouvelles recettes, les recettes déjà enregistrées et les variantes sont calculées automatiquement. Une base préparée compte dans la nutrition, même si elle n'est pas à acheter. Le carnet de cookies affiche également une estimation par cookie (environ 11 par fournée).
+- Le stockage `chef-personnel-v1` et le format des sauvegardes restent compatibles. Aucun menu n'est généré automatiquement et aucune donnée personnelle ne quitte l'appareil.

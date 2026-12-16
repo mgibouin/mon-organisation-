@@ -47,7 +47,7 @@ function canUseBase(base,dish){
  return false;
 }
 function sourceInfo(base,prepared){
- let prev=base.baseRecipeInfo;return {id:base.id,title:base.title,steps:[...base.steps,...(prev&&Array.isArray(prev.steps)?["Étapes de la base précédente (« "+prev.title+" ») :",...prev.steps]:[])],ingredients:[...base.ingredients,...(prev?.prepared&&Array.isArray(prev.ingredients)?prev.ingredients:[])].map(i=>({...i})),prepared};
+ let prev=base.baseRecipeInfo, nested=(prev?.prepared?prev.ingredients:prev?.nutritionOnlyIngredients)||[], nestedScale=base.baseServings/(prev?.baseServings||base.baseServings), nutritionOnlyIngredients=nested.map(i=>({...i,qty:i.qty*nestedScale}));return {id:base.id,title:base.title,baseServings:base.baseServings,steps:[...base.steps,...(prev&&Array.isArray(prev.steps)?["Étapes de la base précédente (« "+prev.title+" ») :",...prev.steps]:[])],ingredients:[...base.ingredients,...nutritionOnlyIngredients].map(i=>({...i})),nutritionOnlyIngredients,prepared};
 }
 function compose({dishes,wanted,excluded,available,foods,base,prepared,key,cat,servings=2}){
  const names=[...new Map([...available.map(p=>p.name),...common,...foods].map(n=>[key(n),n])).values()];
