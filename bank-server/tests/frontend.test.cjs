@@ -57,3 +57,8 @@ test("manual balance snapshots do not double count earlier contributions or matc
 test("untrusted custom color and PEG tier configuration rejected",()=>{
  const r=run(`const a={...fresh(),categories:[{type:'expense',name:'Courses',color:'red;position:fixed'}]},b={...fresh(),pegYears:{'2026':{...pegConfig('2026'),tiers:[{upTo:40000,rate:35},{upTo:30000,rate:25},{upTo:920000,rate:15}]}}};globalThis.result={a:validBackup(a),b:validBackup(b),old:validBackup(fresh())};`);assert.equal(r.a,false);assert.equal(r.b,false);assert.equal(r.old,true)
 });
+
+test("consent navigation uses exact provider HTTPS origins and rejects arbitrary URLs",()=>{
+ const r=run(`globalThis.result=["https://auth.enablebanking.com/ais/start","https://tilisy.enablebanking.com/ais/start","https://enablebanking.com/ais/start","https://tilisy.enablebanking.com.evil.example/ais/start","https://evil.enablebanking.com/ais/start","http://tilisy.enablebanking.com/ais/start","https://tilisy.enablebanking.com:444/ais/start","https://evil@tilisy.enablebanking.com/ais/start","javascript:alert(1)",null].map(x=>!!consentUrl(x));`);
+ assert.deepEqual(r,[true,true,true,false,false,false,false,false,false,false]);
+});
