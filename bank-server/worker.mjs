@@ -33,12 +33,12 @@ function consentDiagnostic(raw){
   }catch{return "format invalide";}
 }
 function verifyConfig(env){
-  if(!env.ENABLE_APP_ID || !env.ENABLE_PRIVATE_KEY)throw new Fail(503,"Serveur bancaire non configuré.");
-  if(!/^[a-f0-9-]{36}$/i.test(env.ENABLE_APP_ID))throw new Fail(503,"Configuration bancaire invalide.");
   if(env.BANK_MODE!=="SANDBOX"&&env.BANK_MODE!=="PRODUCTION")throw new Fail(503,"Environnement bancaire non configuré.");
   const hostname=new URL(env.APP_ORIGIN).hostname;
   if(env.BANK_MODE==="SANDBOX"&&!hostname.startsWith("joy-bank-sandbox."))throw new Fail(503,"Utilise une adresse séparée pour les essais.");
   if(env.BANK_MODE==="PRODUCTION"&&(!hostname.startsWith("joy-bank.")||env.ALLOW_LIVE_BANKING!=="YES_AFTER_REVIEW"))throw new Fail(503,"Connexion réelle désactivée. Validation préalable requise.");
+  if(!env.ENABLE_APP_ID || !env.ENABLE_PRIVATE_KEY)throw new Fail(503,"Serveur bancaire non configuré.");
+  if(!/^[a-f0-9-]{36}$/i.test(env.ENABLE_APP_ID))throw new Fail(503,"Configuration bancaire invalide.");
 }
 function jwt(env){
   const sec=Math.floor(Date.now()/1000);
@@ -112,7 +112,7 @@ export default {
         const diagnostic=env.BANK_MODE==="SANDBOX"?" ["+access+"]":"";
         throw new Fail(401,"Accès privé requis. Vérifie la configuration Cloudflare Access."+diagnostic);
       }
-      if(u.pathname==="/api/security-status"&&request.method==="GET")return secured(json({ok:true}));
+      if(u.pathname==="/api/security-status"&&request.method==="GET")return secured(json({ok:true,...(env.BANK_MODE==="PRODUCTION"?{mode:"PRODUCTION",bankBlocked:env.ALLOW_LIVE_BANKING!=="YES_AFTER_REVIEW"}:{})}));
       if(ROUTES.has(u.pathname)){
         if(request.method!==ROUTES.get(u.pathname))throw new Fail(405,"Méthode interdite.");
         if(request.method==="POST"&&(request.headers.get("Origin")!==env.APP_ORIGIN||request.headers.get("Sec-Fetch-Site")==="cross-site"||!/^application\/json(?:;|$)/i.test(request.headers.get("Content-Type")||"")))throw new Fail(403,"Requête d’origine non autorisée.");
