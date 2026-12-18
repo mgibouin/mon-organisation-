@@ -136,6 +136,20 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 @media(max-width:760px){main{padding-top:22px}.header h1{font-size:30px}.header-tools{gap:8px}.header-tools .btn{white-space:nowrap}.card{padding:17px;border-radius:20px}.table-card{padding:0}.table-card .card-head{padding:16px}.tabs{gap:4px;margin:15px 0;scrollbar-width:none}.tab{font-size:12px;padding:9px 10px}.hero{padding:21px 17px;border-radius:22px;min-height:0}.hero .big{font-size:35px}.hero-right strong{font-size:19px}.kpis{gap:7px}.kpi{padding:12px 9px;border-radius:15px}.kpi .amount{font-size:22px}.kpi-top{font-size:11px;gap:4px}.modern-grid,.category-grid{grid-template-columns:1fr}.spending-layout{flex-direction:row;align-items:center;gap:15px}.spending-ring{width:130px}.ring-inner strong{font-size:17px}.spending-item{font-size:11px}.spending-item strong{white-space:normal;text-align:right}.peg-stats{gap:7px}.peg-stats>div{padding:10px 8px}.peg-stats small{font-size:10px}.peg-stats strong{font-size:19px}.peg-tiers{gap:6px}.peg-tiers>div{padding:8px;font-size:10px}.peg-tiers strong{font-size:17px}.mobile-nav{background:#fffdfa}.mobile-nav button.active{background:#f1e2eb;color:#8f4165}.catalog-row{padding:12px 0}}
 @media (max-width:370px){.spending-layout{flex-direction:column;align-items:stretch}.spending-ring{align-self:center}.peg-stats{grid-template-columns:1fr}.peg-stats strong{font-size:24px}}
 
+
+/* iOS focus zoom: 16px form text; normal pinch zoom remains enabled. */
+@media(max-width:760px),(hover:none) and (pointer:coarse){
+ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),select,textarea,[contenteditable="true"]{font-size:16px!important}
+ #plan-date{width:128px;max-width:128px!important}
+}
+.savings-import{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px}
+.savings-import p{font-size:13px;color:var(--muted)}
+.savings-import .btn{flex:none}
+.savings-import-text{display:block;width:100%;min-height:145px;resize:vertical;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--paper);color:var(--ink);box-sizing:border-box}
+.savings-import-preview{display:grid;gap:8px;margin:12px 0}
+.savings-import-preview>div{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
+.savings-import-preview small{display:block;margin-top:3px}
+.savings-import-preview strong:last-child{white-space:nowrap;flex:none}
 </style>
 </head>
 <body>
@@ -276,7 +290,7 @@ function savingsPage(){
  }).join('');
  const unassigned=rows.filter(r=>r.type==='saving'&&(!r.goalId||!state.goals.some(g=>g.id===r.goalId))).reduce((sum,r)=>sum+r.amount,0);
  return header('Mon épargne','',monthPicker()+button('+ Compte','add-goal',''))
-  +'<div class="kpis"><div class="card kpi"><div class="kpi-top"><span class="indicator">◇</span>Prévu ce mois-ci</div><div class="amount">'+money(a.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">✓</span>Épargné ce mois-ci</div><div class="amount">'+money(b.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">↑</span>Total suivi</div><div class="amount">'+money(total)+'</div></div></div><div class="saving-groups">'+groups+'</div>'
+  +'<div class="kpis"><div class="card kpi"><div class="kpi-top"><span class="indicator">◇</span>Prévu ce mois-ci</div><div class="amount">'+money(a.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">✓</span>Épargné ce mois-ci</div><div class="amount">'+money(b.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">↑</span>Total suivi</div><div class="amount">'+money(total)+'</div></div></div><section class="card savings-import"><div><h3>Importer mes comptes</h3><p>Ajoute ou actualise plusieurs soldes sans remplacer ton budget.</p></div>'+button('Importer','import-savings','secondary small')+'</section><div class="saving-groups">'+groups+'</div>'
   +(unassigned?'<div class="notice savings-note"><span>'+money(unassigned)+' de virements ce mois-ci ne sont associés à aucun compte. Pour les catégoriser, modifie ces opérations dans le budget et sélectionne le compte associé.</span>'+button('Voir le budget','nav','secondary small','data-page="budget"')+'</div>':'')
   +pegPanel()+(typeof bankBalancesCard==='function'?bankBalancesCard():'')
   +'<p class="hint savings-note">Les soldes saisis sont affichés à la date du relevé, sans ajouter les versements ou l’abondement une seconde fois. Sans relevé, le solde est estimé à partir du départ et des virements réalisés (abondement estimé pour le PEG). Les intérêts et variations de marché ne sont pas calculés. Les soldes bancaires synchronisés restent séparés du total manuel.</p>';
@@ -409,6 +423,48 @@ function openPegConfig(){
  dialog('Grille PEG · '+y,'<p class="hint">Grille indicative retrouvée pour 2026. Vérifie les conditions de l’année. Saisis les versements personnels antérieurs non enregistrés dans Joy, jamais le solde de ton PEG.</p>'+field('Versements personnels hors Joy (€)','prior','number',c.prior/100,'required min="0" max="10000000" step="0.01"')+c.tiers.map((t,i)=>'<div class="field-grid">'+field('Fin palier '+(i+1)+' (€)','up'+i,'number',t.upTo/100,'required min="0.01" max="10000000" step="0.01"')+field('Taux (%)','rate'+i,'number',t.rate,'required min="0" max="100" step="0.01"')+'</div>').join('')+field('Plafond brut annuel (€)','cap','number',c.cap/100,'required min="0" max="10000000" step="0.01"')+field('Net estimé (% du brut)','net','number',c.net,'required min="0" max="100" step="0.01"'));
  onSubmit=fd=>{const c={prior:cents(fd.get('prior')),tiers:[0,1,2].map(i=>({upTo:cents(fd.get('up'+i)),rate:Number(fd.get('rate'+i))})),cap:cents(fd.get('cap')),net:Number(fd.get('net'))};if(!validPegConfig(c))return err('Vérifie les paliers croissants, les taux et le plafond.');state.pegYears={...(state.pegYears||{}),[y]:c};$('#dialog').close();save('Grille enregistrée')};
 }
+
+/* Narrow local-only import, separate from restoring an entire backup. */
+function savingsImportKey(group,title){return group+'|'+title.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ')}
+function savingsImportPlan(raw,goals=state.goals,now=today()){
+ const parsed=JSON.parse(raw);
+ if(!parsed||parsed.format!=='joy-savings-v1'||!Array.isArray(parsed.accounts)||!parsed.accounts.length||parsed.accounts.length>100)throw Error('Le code doit contenir entre 1 et 100 comptes au format Joy.');
+ const validDate=d=>typeof d==='string'&&/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(d)&&Number(d.slice(8))<=daysIn(d.slice(0,7))&&d>='1900-01-01'&&d<=now;
+ const amount=v=>{if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>10000000000||Math.abs(v*100-Math.round(v*100))>0.0001)throw Error('Les montants doivent être des nombres en euros, positifs ou nuls, avec deux décimales au maximum.');return cents(v)};
+ const seen=new Set(),changes=[];
+ for(const a of parsed.accounts){
+  if(!a||typeof a.title!=='string'||!a.title.trim()||a.title.trim().length>120||!SAVING_GROUPS.some(g=>g.id===a.group)||!validDate(a.date))throw Error('Vérifie le nom, la catégorie et la date du relevé de chaque compte.');
+  const title=a.title.trim(),key=savingsImportKey(a.group,title);
+  if(seen.has(key))throw Error('Compte en double dans l’import : '+title);
+  seen.add(key);
+  const found=goals.filter(g=>savingsImportKey(goalGroup(g),g.title)===key);
+  if(found.length>1)throw Error('Plusieurs comptes portent ce nom dans Joy : '+title+'. Renomme-les avant l’import.');
+  const old=found[0],balance=amount(a.balance),target=Object.hasOwn(a,'target')?amount(a.target):old?.target??0;
+  if(old?.snapshot?.date>a.date)throw Error('Le compte « '+title+' » a déjà un relevé plus récent. Vérifie la date.');
+  const after={...old,id:old?.id||uid(),title:old?.title||title,group:a.group,initial:old?.initial??0,target,snapshot:{amount:balance,date:a.date}};
+  changes.push({old,after});
+ }
+ return changes;
+}
+function openSavingsImport(){
+ dialog('Importer mes comptes','<p class="hint">Colle le contenu préparé pour Joy. Les données restent sur ton appareil : aucun relevé n’est transmis à GitHub. Les comptes existants sont rapprochés par nom et catégorie ; aucune opération budgétaire n’est créée.</p><div class="field"><label for="f-savings-import">Code d’import</label><textarea class="savings-import-text" id="f-savings-import" name="savings-import" rows="6" required spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Colle ici le code fourni pour Joy"></textarea></div>','Vérifier');
+ onSubmit=fd=>{
+  const raw=String(fd.get('savings-import')||'');
+  let changes;try{if(raw.length>100000)throw Error('Import trop volumineux.');changes=savingsImportPlan(raw)}catch(e){return err(e instanceof SyntaxError?'Le code n’est pas un JSON valide.':e.message)}
+  const before=JSON.stringify(state.goals);
+  dialog('Vérifier les comptes','<p class="hint">Vérifie les soldes et les comptes correspondants. Aucune opération, récurrence, tâche ou autre compte ne sera modifié.</p>'+(state.demo?'<p class="hint">Attention : Joy contient encore des données de démonstration.</p>':'')+'<div class="savings-import-preview">'+changes.map(({old,after})=>'<div><span><strong>'+h(after.title)+'</strong><small>'+h(groupName(after))+' · '+(old?'Actualiser':'Créer')+' · '+h(dateName(after.snapshot.date))+'</small>'+(old?.snapshot?'<small>Ancien relevé : '+money(old.snapshot.amount)+'</small>':'')+(after.target?'<small>Objectif : '+money(after.target)+'</small>':'')+'</span><strong>'+money(after.snapshot.amount)+'</strong></div>').join('')+'</div>','Confirmer l’import');
+  onSubmit=()=>{
+   if(JSON.stringify(state.goals)!==before)return err('Les comptes ont changé depuis la vérification. Annule et recommence l’import.');
+   const replacements=new Map(changes.filter(c=>c.old).map(c=>[c.old.id,c.after]));
+   const next={...state,goals:[...state.goals.map(g=>replacements.get(g.id)||g),...changes.filter(c=>!c.old).map(c=>c.after)]};
+   if(!validBackup(next))return err('L’import est invalide. Aucune donnée n’a été modifiée.');
+   const previous=state;state=next;
+   if(!persist()){state=previous;return err('Impossible d’enregistrer sur cet appareil. Tes données précédentes ont été conservées.')}
+   $('#dialog').close();page='savings';render();toast(changes.length+' compte(s) importé(s)');
+  };
+ };
+}
+
 function openBalance(g){
  if(!g)return;
  dialog('Actualiser '+g.title,field('Solde réel visible (€)','balance','number',g.snapshot?g.snapshot.amount/100:goalBalance(g.id)/100,'required min="0" max="10000000000" step="0.01"')+field('Date du relevé','date','date',g.snapshot?.date||today(),'required max="'+today()+'" min="1900-01-01"')+'<p class="hint">Ce solde remplace le montant estimé à partir de cette date. Il n’ajoute ni virement ni abondement fictif à ton budget. Actualise-le à partir de ton relevé.</p>');
@@ -440,6 +496,7 @@ document.addEventListener('click',e=>{
  case 'year-prev':month=monthShift(month,-12);render();break;
  case 'year-next':month=monthShift(month,12);render();break;
  case 'go-month':month=b.dataset.month;tab='month';render();break;
+ case 'import-savings':openSavingsImport();break;
  case 'add-goal':openGoal(null,b.dataset.group||'personal');break;
  case 'edit-goal':openGoal(state.goals.find(x=>x.id===id));break;
  case 'delete-goal':confirmAction('Supprimer le compte','Le compte sera supprimé de la vue épargne. Les virements déjà enregistrés resteront dans ton budget.',()=>{state.goals=state.goals.filter(x=>x.id!==id);save('Compte supprimé')});break;
@@ -466,7 +523,7 @@ document.addEventListener('change',e=>{let t=e.target;if(t.id==='f-type'){choose
 document.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;let pos=e.target.selectionStart;render();let input=$('#search');input.focus();input.setSelectionRange(pos,pos)}});
 $('#restore').addEventListener('change',async e=>{let file=e.target.files[0];e.target.value='';if(!file)return;try{if(file.size>20*1024*1024)throw Error('Fichier trop volumineux');let parsed=JSON.parse(await file.text());if(!validBackup(parsed))throw Error('Fichier non reconnu ou invalide');confirmAction('Restaurer cette sauvegarde ?','Les données actuelles seront remplacées par le contenu du fichier.',()=>{state=parsed;save('Sauvegarde restaurée')})}catch(err){toast(err.message||'Impossible de lire la sauvegarde',true)}});
 window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){try{let parsed=JSON.parse(e.newValue);if(validBackup(parsed)){state=parsed;render()}}catch{}}});
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('Mode hors ligne indisponible',e));
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(e=>console.warn('Mode hors ligne indisponible',e));
 render();
 if(typeof bankInit==='function')bankInit();
 
