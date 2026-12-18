@@ -136,18 +136,50 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 @media(max-width:760px){main{padding-top:22px}.header h1{font-size:30px}.header-tools{gap:8px}.header-tools .btn{white-space:nowrap}.card{padding:17px;border-radius:20px}.table-card{padding:0}.table-card .card-head{padding:16px}.tabs{gap:4px;margin:15px 0;scrollbar-width:none}.tab{font-size:12px;padding:9px 10px}.hero{padding:21px 17px;border-radius:22px;min-height:0}.hero .big{font-size:35px}.hero-right strong{font-size:19px}.kpis{gap:7px}.kpi{padding:12px 9px;border-radius:15px}.kpi .amount{font-size:22px}.kpi-top{font-size:11px;gap:4px}.modern-grid,.category-grid{grid-template-columns:1fr}.spending-layout{flex-direction:row;align-items:center;gap:15px}.spending-ring{width:130px}.ring-inner strong{font-size:17px}.spending-item{font-size:11px}.spending-item strong{white-space:normal;text-align:right}.peg-stats{gap:7px}.peg-stats>div{padding:10px 8px}.peg-stats small{font-size:10px}.peg-stats strong{font-size:19px}.peg-tiers{gap:6px}.peg-tiers>div{padding:8px;font-size:10px}.peg-tiers strong{font-size:17px}.mobile-nav{background:#fffdfa}.mobile-nav button.active{background:#f1e2eb;color:#8f4165}.catalog-row{padding:12px 0}}
 @media (max-width:370px){.spending-layout{flex-direction:column;align-items:stretch}.spending-ring{align-self:center}.peg-stats{grid-template-columns:1fr}.peg-stats strong{font-size:24px}}
 
+
+[hidden]{display:none!important}
+#vault-screen{min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg,#f8f4ef)}
+.vault-card{width:min(100%,420px);text-align:left;padding:30px;border-radius:26px}
+.vault-brand{display:flex;align-items:center;gap:12px;margin-bottom:28px}
+.vault-brand .brand-name{font-size:29px}
+.vault-card h1{font-size:30px;line-height:1.15;margin:0 0 9px}
+.vault-card p{color:#716871;line-height:1.5}
+.vault-card .field{margin:16px 0}
+.vault-card .btn{width:100%;margin-top:9px}
+.vault-card #vault-error{min-height:24px;color:#a1394e;font-size:13px;font-weight:600;line-height:1.4;margin:8px 0}
+.vault-card #vault-help{font-size:12px;line-height:1.55}
+.vault-lock-btn{border:1px solid #e8dfde;background:#fffdfa;color:#853e61;display:flex;align-items:center;gap:7px;padding:8px 11px;border-radius:10px;font-weight:650;font-size:12px;cursor:pointer}
+@media(max-width:600px){.vault-lock-btn span{display:none}.vault-card{padding:24px}}
 </style>
 </head>
 <body>
+<main id="vault-screen">
+ <section class="card vault-card" aria-labelledby="vault-title">
+  <div class="vault-brand"><img src="./joy-icon.svg" alt="" width="43" height="43"><span class="brand-name">Joy</span></div>
+  <h1 id="vault-title">Coffre-fort privé</h1>
+  <p id="vault-intro">Chargement sécurisé…</p>
+  <form id="vault-form">
+   <div class="field"><label for="vault-password">Phrase secrète</label><input id="vault-password" type="password" maxlength="256" required autocomplete="current-password"></div>
+   <div class="field" id="vault-confirm-group" hidden><label for="vault-confirm">Confirmer la phrase secrète</label><input id="vault-confirm" type="password" maxlength="256" autocomplete="new-password"></div>
+   <p id="vault-help"></p>
+   <div id="vault-error" role="alert" aria-live="polite"></div>
+   <button id="vault-submit" class="btn" type="submit">Déverrouiller</button>
+  </form>
+  <div id="vault-recovery" hidden><button class="btn" id="vault-download-recovery" type="button">Sauvegarde de récupération chiffrée</button><button class="btn secondary" id="vault-reload" type="button">Recharger Joy</button></div>
+ </section>
+</main>
+<div id="joy-app" hidden>
 <header class="app-nav"><div class="app-nav-inner">
 <button class="brand brand-button" data-action="nav" data-page="budget" aria-label="Joy, accueil"><img class="brand-mark joy-mark" src="./joy-icon.svg?v=2" alt="" width="37" height="37"><span class="brand-name">Joy</span></button>
 <nav id="desktop-nav" class="horizontal-nav" aria-label="Navigation principale"></nav>
-<div class="app-nav-actions"><span class="local-status"><span class="dot"></span> Espace privé</span><button class="settings-button" data-action="nav" data-page="settings" aria-label="Paramètres" id="settings-button"></button></div>
+<div class="app-nav-actions"><span class="local-status"><span class="dot"></span> Coffre ouvert</span><button class="vault-lock-btn" data-action="vault-lock" aria-label="Verrouiller le coffre-fort"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg><span>Verrouiller</span></button><button class="settings-button" data-action="nav" data-page="settings" aria-label="Paramètres" id="settings-button"></button></div>
 </div></header>
 <main id="main"></main>
 <nav class="mobile-nav" id="mobile-nav" aria-label="Navigation mobile"></nav>
 <dialog id="dialog"></dialog><div class="toast" id="toast" role="status" aria-live="polite"></div><input type="file" id="restore" accept="application/json,.json" hidden>
-<script src="./bank-sync.js?v=2"></script>
-<script src="./joy.js?v=3"></script>
+</div>
+<script src="./vault.js?v=1"></script>
+<script src="./bank-sync.js?v=3"></script>
+<script src="./joy.js?v=4"></script>
 </body>
 </html>
