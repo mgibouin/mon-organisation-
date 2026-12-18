@@ -160,8 +160,10 @@ test("sandbox consent permits exact documented legacy HTTPS origin and rejects u
  try{
   providerAuthUrl="https://tilisy.enablebanking.com/ais/start?sessionid=fake";
   const ok=await connect();assert.equal(ok.status,200);assert.equal((await ok.json()).url,providerAuthUrl);
-  for(const raw of ["http://tilisy.enablebanking.com/ais/start","https://tilisy.enablebanking.com.evil.example/ais/start","https://evil.enablebanking.com/ais/start","https://tilisy.enablebanking.com:444/ais/start","https://evil@tilisy.enablebanking.com/ais/start","https://auth.enablebanking.com@evil.example/ais/start","javascript:alert(1)","/ais/start",null]){
-   providerAuthUrl=raw;const refused=await connect();assert.equal(refused.status,502);assert.deepEqual(await refused.json(),{error:"Lien d’autorisation inattendu."});assert.equal(store.has("state:"+authState),false);
+  providerAuthUrl="https://tilisy-sandbox.enablebanking.com/ais/start?sessionid=fake";
+  const sandbox=await connect();assert.equal(sandbox.status,200);assert.equal((await sandbox.json()).url,providerAuthUrl);
+  for(const raw of ["https://tilisy-sandbox.enablebanking.com.evil.example/ais/start?sessionid=do-not-disclose","https://tilisy-sandbox.enablebanking.com:444/ais/start","http://tilisy.enablebanking.com/ais/start","https://tilisy.enablebanking.com.evil.example/ais/start","https://evil.enablebanking.com/ais/start","https://tilisy.enablebanking.com:444/ais/start","https://evil@tilisy.enablebanking.com/ais/start","https://auth.enablebanking.com@evil.example/ais/start","javascript:alert(1)","/ais/start",null]){
+   providerAuthUrl=raw;const refused=await connect();assert.equal(refused.status,502);const {error}=await refused.json();assert.match(error,/^Lien d’autorisation inattendu\. \[/);assert.doesNotMatch(error,/do-not-disclose|\/ais\/start|sessionid|evil@/);assert.equal(store.has("state:"+authState),false);
   }
  }finally{providerAuthUrl="https://auth.enablebanking.com/ais/start?sessionid=fake"}
 });
