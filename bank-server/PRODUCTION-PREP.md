@@ -21,3 +21,6 @@ Sources officielles : https://enablebanking.com/docs/api/linked-accounts/ ; http
 ## Statut de la revue
 
 35 tests Node passent, dont un nouveau scénario d'accès nominatif et de refus de toutes les routes bancaires avant accès au fournisseur, même pour le propriétaire. Build local réussi. Les tests de la version de préparation en navigateur, les contrôles du nouveau Worker déployé, les permissions GitHub/Cloudflare, le test de révocation et une revue indépendante n'ont pas encore été effectués. Aucune activation réelle ni import de données bancaires.
+
+## Premier build
+Une fois le dépôt connecté, le premier build est déclenché par un commit sur la branche de préparation. Vérifier le résultat dans Deployments, ainsi que l'absence de clés Enable Banking et la désactivation ALLOW_LIVE_BANKING=NO. Le succès du build seul ne valide pas la sécurité du déploiement.
