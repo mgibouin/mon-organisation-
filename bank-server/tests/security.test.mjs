@@ -9,6 +9,7 @@ const {privateKey:providerPrivate}=generateKeyPairSync("rsa",{modulusLength:2048
 const KEY={...publicKey.export({format:"jwk"}),kid:KID,alg:"RS256",use:"sig"};
 const fakeToday=new Date().toISOString().slice(0,10);
 let providerCalls=[],assetCalls=0,authState,providerMock=true;
+let testProduction=false,testAccounts=null,testSessionId=null;
 let providerAuthUrl="https://auth.enablebanking.com/ais/start?sessionid=fake";
 const store=new Map();
 const storage={
@@ -31,13 +32,13 @@ globalThis.fetch=async (input,opts={})=>{
  providerCalls.push({path:u.pathname,method:opts.method||"GET",body:opts.body});
  assert.match(opts.headers.Authorization,/^Bearer /);
  if(!providerMock)throw Error("provider unreachable");
- if(u.pathname==="/application")return Response.json({active:true,environment:"SANDBOX",services:["AIS"],redirect_urls:[ORIGIN+"/api/callback"]});
+ if(u.pathname==="/application")return Response.json({active:true,environment:testProduction?"PRODUCTION":"SANDBOX",services:["AIS"],redirect_urls:[(testProduction?"https://joy-bank.test.workers.dev":ORIGIN)+"/api/callback"]});
  if(u.pathname==="/aspsps")return Response.json({aspsps:[{name:"Crédit Mutuel",country:"FR",maximum_consent_validity:86400*90}]});
  if(u.pathname==="/auth"){authState=JSON.parse(opts.body).state;return Response.json({url:providerAuthUrl})}
- if(u.pathname==="/sessions"&&opts.method==="POST")return Response.json({session_id:sid,aspsp:{name:"Crédit Mutuel",country:"FR"},psu_type:"personal",accounts:[{uid,identification_hash:"account-stable-hash",account_id:{iban:"FR7612345678"},name:"Mock Owner",product:"Compte courant",currency:"EUR",cash_account_type:"CACC"}]});
+ if(u.pathname==="/sessions"&&opts.method==="POST")return Response.json({session_id:testSessionId||sid,aspsp:{name:"Crédit Mutuel",country:"FR"},psu_type:"personal",accounts:testAccounts||[{uid,identification_hash:"account-stable-hash",account_id:{iban:"FR7612345678"},name:"Mock Owner",product:"Compte courant",currency:"EUR",cash_account_type:"CACC"}]});
  if(u.pathname.endsWith("/balances"))return Response.json({balances:[{balance_amount:{currency:"EUR",amount:"123.45"},balance_type:"CLBD",reference_date:fakeToday}]});
  if(u.pathname.endsWith("/transactions"))return u.searchParams.has("continuation_key")?Response.json({transactions:[book(),book("reference-two"),{...book("pending"),status:"PDNG"}],continuation_key:null}):Response.json({transactions:[book(),{...book("noid"),entry_reference:null}],continuation_key:"next-page"});
- if(u.pathname==="/sessions/"+sid&&opts.method==="DELETE")return new Response(null,{status:204});
+ if((u.pathname==="/sessions/"+sid||u.pathname==="/sessions/"+testSessionId)&&opts.method==="DELETE")return new Response(null,{status:204});
  throw Error("Unexpected route "+u.pathname);
 };
 after(()=>{globalThis.fetch=realFetch});
@@ -196,4 +197,41 @@ test("production preparation stays private and all bank routes are blocked befor
  assert.equal((await worker.fetch(request("/api/payments","POST"),prod,ctx(AUD,OWNER))).status,404);
  assert.equal((await worker.fetch(request("/api/status"),{...prod,ALLOW_LIVE_BANKING:"YES_AFTER_REVIEW"},ctx(AUD,OWNER))).status,503);
  assert.equal(providerCalls.length,before);
+});
+
+test("live consent accepts only one identified EUR current account, refuses additional or savings accounts and revokes rejected sessions",async()=>{
+ const prodOrigin="https://joy-bank.test.workers.dev";
+ const prod={...env,APP_ORIGIN:prodOrigin,BANK_MODE:"PRODUCTION",ALLOW_LIVE_BANKING:"YES_AFTER_REVIEW"};
+ const prodDb=new Map(), db={
+  async get(k){return prodDb.get(k)},async put(k,v){prodDb.set(k,structuredClone(v))},
+  async delete(k){return prodDb.delete(k)},async list({prefix}){return new Map([...prodDb].filter(([k])=>k.startsWith(prefix)))},
+  async transaction(fn){return fn(this)}
+ };
+ const instance=new BankState({storage:db},prod);
+ const current={uid,identification_hash:"one-current",product:"Compte courant",currency:"EUR",cash_account_type:"CACC"};
+ const savings={...current,identification_hash:"savings",cash_account_type:"SVGS"};
+ const req=(path,body)=>new Request(prodOrigin+path,{method:body?"POST":"GET",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
+ async function connect(accounts){
+  testAccounts=accounts;testSessionId=crypto.randomUUID();
+  assert.equal((await instance.fetch(req("/api/connect",{bank:"Crédit Mutuel"}))).status,200);
+  return instance.fetch(req("/api/callback?state="+authState+"&code=fake"));
+ }
+ testProduction=true;
+ try{
+  for(const candidate of [[current,savings],[current,null],[savings],[{...current,cash_account_type:null}],[current,{...current,currency:"USD"}],[current,{...current,identification_hash:"other-current"}]]){
+   const before=providerCalls.length;
+   assert.match((await connect(candidate)).headers.get("Location"),/#joy-bank=single-account$/);
+   const calls=providerCalls.slice(before);
+   assert(calls.some(c=>c.method==="DELETE"&&c.path.startsWith("/sessions/")));
+   assert(!calls.some(c=>c.path.startsWith("/accounts/")));
+   assert.deepEqual((await (await instance.fetch(req("/api/status"))).json()).connections,[]);
+  }
+  assert.match((await connect([current])).headers.get("Location"),/#joy-bank=ok$/);
+  let status=await (await instance.fetch(req("/api/status"))).json();
+  assert.equal(status.connections.length,1);assert.equal(status.connections[0].accounts.length,1);
+  assert.equal(status.connections[0].accounts[0].type,"CACC");
+  assert.match((await connect([{...current,identification_hash:"different-current"}])).headers.get("Location"),/#joy-bank=single-account$/);
+  status=await (await instance.fetch(req("/api/status"))).json();
+  assert.equal(status.connections.length,1);assert.equal(status.connections[0].accounts.length,1);
+ }finally{testProduction=false;testAccounts=null;testSessionId=null}
 });
