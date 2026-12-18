@@ -10,6 +10,20 @@ function config(env){
   if(typeof env.ACCESS_AUD!=="string"||!env.ACCESS_AUD||typeof env.OWNER_EMAIL!=="string"||!env.OWNER_EMAIL.includes("@"))throw Error("Invalid Access configuration");
   return u.origin;
 }
+// Cloudflare Workers' native Access context is supplied by the runtime, not by
+// HTTP headers. Use this documented verified identity path only in SANDBOX.
+// Keep the original strict signature verification as the separate JWT path.
+export async function verifyNativeAccess(env,ctx){
+  if(env.BANK_MODE!=="SANDBOX"||!ctx?.access)return null;
+  try{config(env)}catch{return "CONFIG";}
+  try{
+    if(ctx.access.aud!==env.ACCESS_AUD)return "AUD";
+    const identity=await ctx.access.getIdentity();
+    if(typeof identity?.email!=="string"||!identity.email)return "IDENTITY";
+    if(identity.email.toLowerCase()!==env.OWNER_EMAIL.trim().toLowerCase())return "OWNER";
+    return "OK";
+  }catch{return "IDENTITY";}
+}
 async function keys(issuer,refresh=false){
   const memo=cache.get(issuer);if(!refresh&&memo&&memo.expires>Date.now())return memo.keys;
   const response=await fetch(issuer+"/cdn-cgi/access/certs",{redirect:"error",signal:AbortSignal.timeout(8000),headers:{Accept:"application/json"}});
