@@ -61,3 +61,6 @@ node tests/browser.test.cjs
 ```
 
 Le test Chromium effectue des requêtes vers un mini-serveur local simulé uniquement. Il ne consulte aucun compte réel. Voir [SECURITY-REVIEW.md](SECURITY-REVIEW.md) pour les résultats et les limites.
+
+### Interface Joy 2
+L'interface a la même identité originale ivoire/rose et les mêmes fonctionnalités manuelles que Joy public. Les soldes synchronisés restent affichés séparément des placements manuels ; ne pas additionner un livret saisi et le même livret importé. Le PEG utilise une estimation indicative de la grille 2026, modifiable par année. Le PEA et le PEG restent saisis manuellement. Aucun accès bancaire réel ne doit être activé avant les validations du guide de sécurité.
