@@ -312,7 +312,7 @@ document.addEventListener('click',e=>{
  }
 });
 document.addEventListener('submit',e=>{if(e.target.id==='dialog-form'){e.preventDefault();if(e.target.reportValidity()&&onSubmit)onSubmit(new FormData(e.target))}});
-document.addEventListener('change',e=>{let t=e.target;if(t.id==='f-type'){chooseCategory(t.value);$('#f-category').value=''}if(t.dataset.task){state.tasks=state.tasks.map(x=>x.id===t.dataset.task?{...x,done:t.checked}:x);save()}if(t.id==='plan-date'&&t.value){planDate=t.value;render()}});
+document.addEventListener('change',e=>{let t=e.target;if(t.id==='f-type'){chooseCategory(t.value);const category=$('#f-category');if(category)category.value=''}if(t.dataset.task){state.tasks=state.tasks.map(x=>x.id===t.dataset.task?{...x,done:t.checked}:x);save()}if(t.id==='plan-date'&&t.value){planDate=t.value;render()}});
 document.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;let pos=e.target.selectionStart;render();let input=$('#search');input.focus();input.setSelectionRange(pos,pos)}});
 $('#restore').addEventListener('change',async e=>{let file=e.target.files[0];e.target.value='';if(!file)return;try{if(file.size>20*1024*1024)throw Error('Fichier trop volumineux');let parsed=JSON.parse(await file.text());if(!validBackup(parsed))throw Error('Fichier non reconnu ou invalide');confirmAction('Restaurer cette sauvegarde ?','Les données actuelles seront remplacées par le contenu du fichier.',()=>{state=parsed;save('Sauvegarde restaurée')})}catch(err){toast(err.message||'Impossible de lire la sauvegarde',true)}});
 window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){try{let parsed=JSON.parse(e.newValue);if(validBackup(parsed)){state=parsed;render()}}catch{}}});
