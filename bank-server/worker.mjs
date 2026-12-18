@@ -153,17 +153,31 @@ export class BankState {
         if(u.searchParams.has("error")||!u.searchParams.get("code"))return joyReturn(env,"cancelled");
         try{
           const session=await requestApi(env,"/sessions",{method:"POST",body:{code:u.searchParams.get("code")},request});
-          const accounts=(session.accounts||[]).map(a=>asAccount(a,pending.bank)).filter(Boolean);
+          const rawAccounts=Array.isArray(session.accounts)?session.accounts:[];
+          const accounts=rawAccounts.map(a=>a&&typeof a==="object"?asAccount(a,pending.bank):null).filter(Boolean);
           if(!/^[a-f0-9-]{36}$/i.test(session.session_id||""))return joyReturn(env,"error");
-          if(session.aspsp?.name!==pending.bank||session.aspsp?.country!=="FR"||session.psu_type!=="personal"||!accounts.length){
-            try{await requestApi(env,"/sessions/"+encodeURIComponent(session.session_id),{method:"DELETE",request,notFoundOk:true})}catch{}
-            return joyReturn(env,"empty");
-          }
+          const reject=async reason=>{
+            try{await requestApi(env,"/sessions/"+encodeURIComponent(session.session_id),{method:"DELETE",request,notFoundOk:true})}
+            catch{return joyReturn(env,"revoke-required")}
+            return joyReturn(env,reason);
+          };
+          if(session.aspsp?.name!==pending.bank||session.aspsp?.country!=="FR"||session.psu_type!=="personal"||!accounts.length)return await reject("empty");
+          // Live use is limited to one EUR current account. Reject the entire
+          // session if the provider returns extra accounts or an unknown type.
+          if(env.BANK_MODE==="PRODUCTION"&&(rawAccounts.length!==1||accounts.length!==1||accounts[0].type!=="CACC"))return await reject("single-account");
           const key="connection:"+hash(pending.bank);
-          const old=await this.storage.get(key);
-          const prior=[...new Set([...(old?.prior||[]),old?.sessionId].filter(Boolean))].filter(id=>id!==session.session_id);
-          const conn={bank:pending.bank,sessionId:session.session_id,accounts,expires:session.access?.valid_until||pending.until,prior};
-          await this.storage.put(key,conn);
+          let stored;
+          try{stored=await this.storage.transaction(async tx=>{
+            const old=await tx.get(key);
+            if(env.BANK_MODE==="PRODUCTION"){
+              const existing=await tx.list({prefix:"connection:"});
+              if(existing.size>1||[...existing].some(([k,c])=>k!==key||!Array.isArray(c.accounts)||c.accounts.length!==1||c.accounts[0].id!==accounts[0].id||c.accounts[0].type!=="CACC"))return false;
+            }
+            const prior=[...new Set([...(old?.prior||[]),old?.sessionId].filter(Boolean))].filter(id=>id!==session.session_id);
+            const conn={bank:pending.bank,sessionId:session.session_id,accounts,expires:session.access?.valid_until||pending.until,prior};
+            await tx.put(key,conn);return true;
+          });}catch{return await reject("error");}
+          if(!stored)return await reject("single-account");
           return joyReturn(env,"ok");
         }catch{return joyReturn(env,"error");}
       }
@@ -188,6 +202,8 @@ export class BankState {
         return json({url:url.href});
       }
       const connections=[...(await this.storage.list({prefix:"connection:"})).entries()];
+      if(env.BANK_MODE==="PRODUCTION"&&u.pathname!=="/api/disconnect"&&connections.length&&
+        (connections.length!==1||connections.some(([,c])=>!Array.isArray(c.accounts)||c.accounts.length!==1||c.accounts[0].type!=="CACC"||c.accounts[0].currency!=="EUR")))throw new Fail(409,"Un seul compte courant est autorisé. Déconnecte les comptes dans ta banque.");
       if(u.pathname==="/api/status"&&request.method==="GET"){
         return json({mode:env.BANK_MODE,connections:connections.map(([_,c])=>({bank:c.bank,expires:c.expires,accounts:c.accounts.map(publicAccount)}))});
       }
