@@ -1,5 +1,5 @@
-const CACHE = 'mon-carnet-2026-v10';
-const ASSETS = ['./','./index.html','./manifest.webmanifest?v=3','./apple-touch-icon-joy-v3.png','./apple-touch-icon.png','./joy-favicon-v3.png','./joy-app-192-v3.png','./joy-app-512-v3.png','./joy-icon.svg?v=2'];
+const CACHE = 'mon-carnet-2026-v11';
+const ASSETS = ['./','./index.html','./joy-sync.js?v=1','./manifest.webmanifest?v=3','./apple-touch-icon-joy-v3.png','./apple-touch-icon.png','./joy-favicon-v3.png','./joy-app-192-v3.png','./joy-app-512-v3.png','./joy-icon.svg?v=2'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
