@@ -59,6 +59,6 @@ test("untrusted custom color and PEG tier configuration rejected",()=>{
 });
 
 test("consent navigation uses exact provider HTTPS origins and rejects arbitrary URLs",()=>{
- const r=run(`globalThis.result=["https://auth.enablebanking.com/ais/start","https://tilisy.enablebanking.com/ais/start","https://enablebanking.com/ais/start","https://tilisy.enablebanking.com.evil.example/ais/start","https://evil.enablebanking.com/ais/start","http://tilisy.enablebanking.com/ais/start","https://tilisy.enablebanking.com:444/ais/start","https://evil@tilisy.enablebanking.com/ais/start","javascript:alert(1)",null].map(x=>!!consentUrl(x));`);
- assert.deepEqual(r,[true,true,true,false,false,false,false,false,false,false]);
+ const r=run(`globalThis.result=["https://auth.enablebanking.com/ais/start","https://tilisy.enablebanking.com/ais/start","https://enablebanking.com/ais/start","https://tilisy-sandbox.enablebanking.com/ais/start","https://tilisy-sandbox.enablebanking.com.evil.example/ais/start","https://tilisy.enablebanking.com.evil.example/ais/start","https://evil.enablebanking.com/ais/start","http://tilisy.enablebanking.com/ais/start","https://tilisy.enablebanking.com:444/ais/start","https://evil@tilisy.enablebanking.com/ais/start","javascript:alert(1)",null].map(x=>!!consentUrl(x));`);
+ assert.deepEqual(r,[true,true,true,true,false,false,false,false,false,false,false,false]);
 });
