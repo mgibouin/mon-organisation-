@@ -1,5 +1,5 @@
 /* Joy – synchronisation bancaire volontaire, données budgétaires locales. */
-let bankBusy=false,bankMessage='',bankRemote=[],bankReady=false,bankMode='SANDBOX';
+let bankBusy=false,bankMessage='',bankRemote=[],bankReady=false,bankMode='SANDBOX',bankBlocked=false;
 function bankData(){
   if(!state.bank||typeof state.bank!=='object'||Array.isArray(state.bank))state.bank={};
   const b=state.bank;
@@ -7,6 +7,7 @@ function bankData(){
   return b;
 }
 async function bankRequest(path,data){
+  if(bankBlocked)throw Error('Connexion bancaire réelle désactivée.');
   if(!vaultIsOpen())throw Error('Coffre verrouillé.');const epoch=vaultEpoch;
   const result=await fetch('/api'+path,{method:data===undefined?'GET':'POST',headers:{...(data===undefined?{}:{'Content-Type':'application/json'})},body:data===undefined?undefined:JSON.stringify(data),cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(60000)});
   if(result.status===401||result.status===403)throw Error('Connexion privée expirée. Recharge Joy pour te reconnecter.');
@@ -85,6 +86,7 @@ function bankImport(transactions,source){
   return {imported,reviews};
 }
 function bankCard(){
+  if(bankBlocked)return '<section class="card" style="margin-bottom:16px"><h2>Mes comptes bancaires</h2><p class="hint">Espace privé en préparation · connexion bancaire réelle désactivée. Ne saisis aucune donnée réelle pour ces tests.</p></section>';
   const b=bankData(),pending=Object.keys(b.review).length;
   const status=(bankMode==='SANDBOX'?'Mode test · données fictives · ':'')+(bankBusy?'Synchronisation en cours…':b.lastSync?'Dernier import : '+new Date(b.lastSync).toLocaleString('fr-FR'):'Connexion en lecture seule · accès privé');
   return '<section class="card" style="margin-bottom:16px"><div class="card-head" style="flex-wrap:wrap;margin-bottom:8px"><div><h2>Mes comptes bancaires</h2><p>'+h(status)+'</p></div><div class="row-actions" style="flex-wrap:wrap">'+button('Gérer les comptes','bank-setup','secondary small')+(b.primary||bankReady?button('Actualiser','bank-sync','secondary small'):'')+'</div></div>'+(bankMessage?'<p class="hint" role="status">'+h(bankMessage)+'</p>':'')+(pending?'<div style="margin-top:10px">'+button(pending+' opération'+(pending>1?'s':'')+' à vérifier','bank-review','secondary small')+'</div>':'')+'</section>';
