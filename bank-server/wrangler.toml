@@ -1,4 +1,4 @@
-name = "joy-bank-sandbox"
+name = "joy-bank"
 main = "worker.mjs"
 compatibility_date = "2026-12-01"
 # Needed for fail-closed fetch({redirect: "error"}) before compatibility date 2026-12-22.
@@ -8,7 +8,9 @@ preview_urls = false
 keep_vars = true
 
 [vars]
-BANK_MODE = "SANDBOX"
+BANK_MODE = "PRODUCTION"
+# Deliberate safety latch: do not activate real banking during preparation.
+ALLOW_LIVE_BANKING = "NO"
 
 [assets]
 directory = "./dist"
