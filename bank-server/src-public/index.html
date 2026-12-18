@@ -52,6 +52,90 @@ main{max-width:1260px;padding-top:37px}
 .savings-note{margin-top:15px}
 @media(max-width:1050px){.app-nav-inner{gap:15px;padding:12px 23px}.horizontal-nav .nav-button{padding:10px 12px}.local-status{display:none}.saving-groups{gap:10px}.saving-group{padding:14px}}
 @media(max-width:760px){.app-nav{position:sticky;top:0}.app-nav-inner{padding:11px 16px;min-height:59px}.app-nav .brand-mark{width:33px;height:33px;font-size:25px}.brand-button .brand-name{font-size:21px}.app-nav .horizontal-nav{display:none}.settings-button{width:37px;height:37px;background:transparent}.settings-button .nav-svg{width:20px;height:20px}#mobile-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:auto;grid-auto-flow:column;align-items:stretch;justify-items:stretch;justify-content:stretch;flex-direction:row;padding:7px 10px calc(7px + env(safe-area-inset-bottom));box-shadow:0 -4px 20px #5a37430a;gap:6px}#mobile-nav button{width:100%;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;min-height:54px;padding:7px 3px;font-size:11px;line-height:1.1;border-radius:12px;color:#786770;white-space:nowrap}.mobile-nav button.active{background:#f1dce5;color:#793c58;font-weight:650}.mobile-nav .nav-svg{width:22px;height:22px}.saving-groups{grid-template-columns:1fr;gap:13px}.saving-group{padding:17px;min-height:auto}.group-heading{margin-bottom:12px}.group-total{font-size:29px}main{padding-top:21px}}
+/* Joy 2 — identité originale, ivoire et rose poudré. */
+:root{--bg:#f8f5f1;--paper:#fff;--ink:#252126;--muted:#716871;--line:#eee8e5;--pink:#a24871;--pink-dark:#753351;--pink-light:#f5e6ed;--warm:#f8f5f2;--shadow:0 6px 24px #533c4520;--radius:22px}
+body{background:var(--bg);font-size:14px}
+.app-nav{background:rgba(255,253,250,.97);border-color:#ece5e2}
+.app-nav-inner{max-width:1260px;min-height:70px}
+.horizontal-nav{background:#f8f4f3;border:0;border-radius:16px}
+.horizontal-nav .nav-button.active{background:#fff;color:#8f4165;box-shadow:0 2px 6px #57363d12}
+main{max-width:1190px;padding-top:35px}
+.header{margin-bottom:20px;align-items:center}
+.header h1{font-size:36px;font-weight:750;letter-spacing:-.055em}
+.header p:empty{display:none}
+.header-tools .btn,.btn{border-radius:13px;font-weight:650}
+.btn:not(.secondary):not(.danger){background:#a24871;color:white;border-color:#a24871}
+.btn.secondary{background:#fff;border:1px solid #e8dfde;color:#65465a}
+.month-picker{border:1px solid #e9e0dd;border-radius:13px;background:#fff}
+.card{border:1px solid #eee8e5;box-shadow:0 4px 14px #48343e06;border-radius:22px;padding:22px}
+h2{font-size:18px;letter-spacing:-.035em;font-weight:720}
+.card-head{gap:10px;align-items:flex-start}
+.card-head p{font-size:12px;line-height:1.45;color:#796e74}
+.tabs{background:transparent;padding:0;gap:8px;margin:18px 0 22px;justify-content:flex-start;border:0}
+.tab{padding:10px 15px;border-radius:12px;background:transparent;color:#746773;font-weight:600}
+.tab.active{background:#eedce6;color:#783c5a;box-shadow:none}
+.hero{background:linear-gradient(115deg,#743752,#9b4e74 70%,#a65b7d);border-radius:25px;padding:26px 30px;box-shadow:0 8px 26px #8e426621;min-height:148px;margin-bottom:15px;color:white}
+.hero .big{font-size:48px;letter-spacing:-.055em;font-weight:750}
+.hero .description{color:#f9eaf1}
+.hero-right{border-color:#e8c1d16b}
+.kpis{gap:12px;margin-bottom:20px}
+.kpi{padding:17px 19px;min-width:0}
+.kpi .amount{font-size:31px;letter-spacing:-.055em;font-weight:700;overflow-wrap:anywhere}
+.kpi-top{font-weight:550;font-size:12px}
+.indicator{border-radius:10px;background:#f2e4ec;color:#985879}
+.indicator.green{background:#e6f4eb;color:#337448}
+.indicator.red{background:#f6e5e6;color:#ab4f5c}
+.modern-grid{grid-template-columns:1.15fr 1fr;align-items:stretch;gap:14px}
+.spending-layout{display:flex;align-items:center;gap:20px;padding:14px 0 6px;min-width:0}
+.spending-ring{width:158px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;flex:none}
+.ring-inner{width:73%;aspect-ratio:1;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:8px}
+.ring-inner strong{font-size:20px;line-height:1.2;font-weight:740;letter-spacing:-.045em;overflow-wrap:anywhere;max-width:100%}
+.ring-inner small{font-size:11px;color:var(--muted)}
+.spending-list{flex:1;min-width:0;max-height:250px;overflow:auto}
+.spending-item{display:flex;gap:8px;align-items:center;padding:8px 0;font-size:12px;border-bottom:1px solid #f4efed}
+.spending-item span:nth-child(2){flex:1;overflow-wrap:anywhere}
+.spending-item strong{white-space:nowrap;letter-spacing:-.02em}
+.color-dot{width:11px;height:11px;border-radius:50%;flex:none}
+.budget-bucket{margin:12px 0}
+.budget-bucket small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
+.category-row strong{font-size:13px;font-weight:630;overflow-wrap:anywhere}
+.progress-track{height:7px;border-radius:99px;background:#f0e9e6}
+.progress-track>div{border-radius:99px}
+.table-card{padding:0;overflow:hidden}
+.table-card .card-head{padding:22px}
+.tx-label{font-weight:650}
+.tx-sub{color:#776e72}
+.table-wrap table td{border-color:#f1ece9}
+.section-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
+.section-top p{color:var(--muted);margin:2px 0 0}
+.category-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.catalog-row{display:flex;gap:10px;align-items:center;border-top:1px solid #f1ece9;padding:12px 0}
+.catalog-name{min-width:0;flex:1;overflow-wrap:anywhere}
+.catalog-name strong{display:block;font-size:13px}
+.catalog-name small{display:block;font-size:11px;color:var(--muted)}
+.catalog-icon{height:30px;width:30px;border-radius:11px;flex-shrink:0}
+.catalog-row .btn{flex:none;padding:6px 9px}
+.saving-groups{gap:14px}
+.saving-group{padding:19px}
+.group-icon{background:#f2e4ed;color:#8d4670;border-radius:14px}
+.group-total{font-weight:750;font-size:32px}
+.account-balance{font-weight:720}
+.source-label{display:block;color:#716871;font-size:11px;margin-bottom:7px}
+.account-actions{flex-wrap:wrap;justify-content:flex-start}
+.peg-panel{margin-top:16px}
+.peg-stats,.peg-tiers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:15px 0}
+.peg-stats>div{border-radius:15px;background:#f9f4f6;padding:14px;min-width:0}
+.peg-stats small{display:block;font-size:12px;color:#716871;margin-bottom:5px}
+.peg-stats strong{font-size:25px;letter-spacing:-.06em;display:block;overflow-wrap:anywhere}
+.peg-tiers>div{background:#fbf9f7;border-radius:12px;padding:11px;font-size:12px}
+.peg-tiers strong{display:block;color:#864c6c;font-size:20px;margin:3px 0 6px}
+.peg-tiers .progress-track>div{background:#bd769b}
+input[type=color]{height:44px;padding:4px;max-width:100%;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #9a4771;outline-offset:3px}
+@media(max-width:980px){.modern-grid{grid-template-columns:1fr 1fr}.spending-layout{flex-direction:column;align-items:stretch}.spending-ring{align-self:center}.category-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:760px){main{padding-top:22px}.header h1{font-size:30px}.header-tools{gap:8px}.header-tools .btn{white-space:nowrap}.card{padding:17px;border-radius:20px}.table-card{padding:0}.table-card .card-head{padding:16px}.tabs{gap:4px;margin:15px 0;scrollbar-width:none}.tab{font-size:12px;padding:9px 10px}.hero{padding:21px 17px;border-radius:22px;min-height:0}.hero .big{font-size:35px}.hero-right strong{font-size:19px}.kpis{gap:7px}.kpi{padding:12px 9px;border-radius:15px}.kpi .amount{font-size:22px}.kpi-top{font-size:11px;gap:4px}.modern-grid,.category-grid{grid-template-columns:1fr}.spending-layout{flex-direction:row;align-items:center;gap:15px}.spending-ring{width:130px}.ring-inner strong{font-size:17px}.spending-item{font-size:11px}.spending-item strong{white-space:normal;text-align:right}.peg-stats{gap:7px}.peg-stats>div{padding:10px 8px}.peg-stats small{font-size:10px}.peg-stats strong{font-size:19px}.peg-tiers{gap:6px}.peg-tiers>div{padding:8px;font-size:10px}.peg-tiers strong{font-size:17px}.mobile-nav{background:#fffdfa}.mobile-nav button.active{background:#f1e2eb;color:#8f4165}.catalog-row{padding:12px 0}}
+@media (max-width:370px){.spending-layout{flex-direction:column;align-items:stretch}.spending-ring{align-self:center}.peg-stats{grid-template-columns:1fr}.peg-stats strong{font-size:24px}}
+
 </style>
 </head>
 <body>
@@ -64,6 +148,6 @@ main{max-width:1260px;padding-top:37px}
 <nav class="mobile-nav" id="mobile-nav" aria-label="Navigation mobile"></nav>
 <dialog id="dialog"></dialog><div class="toast" id="toast" role="status" aria-live="polite"></div><input type="file" id="restore" accept="application/json,.json" hidden>
 <script src="./bank-sync.js?v=2"></script>
-<script src="./joy.js?v=2"></script>
+<script src="./joy.js?v=3"></script>
 </body>
 </html>
