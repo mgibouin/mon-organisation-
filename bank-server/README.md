@@ -1,0 +1,63 @@
+# Joy — espace bancaire privé (version de test)
+
+**Statut : pré-audit technique, pas un audit indépendant. Ne pas connecter de compte réel pour le moment.** La version actuelle de Joy (GitHub Pages) n'est pas modifiée. Cette version séparée conserve l'interface actuelle, les budgets, l'épargne et les tâches, avec un module bancaire en lecture seule. Chef reste sur son adresse habituelle.
+
+## Architecture
+
+- Joy et l'API sont servis sur une adresse Cloudflare Workers dédiée, privée, **différente** de GitHub Pages et de la future production. Cloudflare Access n'autorise que ton e-mail, puis le Worker vérifie la signature, l'émetteur, l'audience et l'identité de son jeton sur chaque route. Les previews sont désactivées.
+- Le serveur utilise un identifiant et une clé Enable Banking qui restent exclusivement dans les secrets Cloudflare. Aucune clé bancaire ou jeton bancaire dans GitHub, le navigateur, les URLs, ou les sauvegardes. Aucun point d'entrée de paiement.
+- Le serveur conserve uniquement les identifiants techniques nécessaires aux sessions et autorisations, et retourne les transactions/solde à Joy. Les données affichées, le budget et les règles de catégories sont enregistrés **localement dans ton navigateur**, sans chiffrement applicatif. Le serveur ne stocke pas l'historique des dépenses. Un appareil déverrouillé ou compromis peut toujours exposer les données locales. L'export JSON est privé et non chiffré.
+- Le mode **SANDBOX** et son origine `joy-bank-sandbox.*.workers.dev` sont obligatoires pour les tests. Le serveur vérifie aussi le mode et les services de l'application Enable Banking. Une application réelle nécessite un déploiement distinct, une configuration explicite, des secrets différents et la validation préalable des tests réels (aucune configuration live fournie ici).
+
+## Étape 1 — préparer l'espace de test (sans banque réelle)
+
+1. Crée un compte sur [Cloudflare](https://dash.cloudflare.com/sign-up) et active son authentification multifacteur. Utilise le forfait Workers Free et Zero Trust Free si disponible. **Ne souscris pas à une offre payante sans vérification.**
+2. Dans Workers & Pages, importe ton dépôt GitHub et sélectionne la branche du pré-audit. Racine du projet : `bank-server`. Commande de build : `node build.mjs`. Commande de déploiement : `npx wrangler deploy`. Le nom du Worker est `joy-bank-sandbox`. Ce déploiement sert seulement du code, sans donnée bancaire. Sans configuration valide il refuse l'accès.
+3. Dans le Worker > Settings > Domains & Routes, active **Cloudflare Access** pour l'adresse `workers.dev`. Crée la politique d'accès qui permet uniquement ton propre e-mail. Pas de règle Everyone/Bypass. Idéalement utilise un fournisseur d'identité avec MFA; protège aussi ta boîte e-mail. Les URLs de preview restent désactivées.
+4. Dans Zero Trust > Access > Applications, récupère l'**Audience (AUD)** de cette application et le nom de domaine de ton équipe (format `https://<équipe>.cloudflareaccess.com`). Renseigne dans les variables du Worker :
+   - `APP_ORIGIN` : ton URL exacte `https://joy-bank-sandbox.<sous-domaine>.workers.dev` (sans slash final)
+   - `ACCESS_TEAM_URL` : domaine d'authentification exact de ton équipe
+   - `ACCESS_AUD` : audience de l'application Access
+   - `OWNER_EMAIL` : ton e-mail autorisé (secret)
+   - `BANK_MODE` : `SANDBOX` (valeur par défaut)
+5. **Avant de mettre une clé bancaire :** ouvre l'adresse en navigation privée. Sans login, aucun écran ni appel API ne doit être visible. Connecte-toi avec ton e-mail et vérifie que Joy s'affiche. Un autre compte doit être refusé. Ne partage pas ta session.
+
+Documentation officielle : https://developers.cloudflare.com/workers/configuration/routing/workers-dev/ et https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/
+
+## Étape 2 — Enable Banking sandbox (transactions fictives seulement)
+
+1. Crée ton compte sur https://enablebanking.com/sign-in/ et inscris une application **SANDBOX**, pas PRODUCTION.
+2. En URL de retour, indique exactement `https://joy-bank-sandbox.<ton-sous-domaine>.workers.dev/api/callback`. Choisis la génération de clé dans le navigateur, garde la clé privée localement.
+3. Dans Cloudflare > Worker > Settings > Variables and Secrets, ajoute sous forme **Secret** :
+   - `ENABLE_APP_ID` : UUID de ton appli sandbox.
+   - `ENABLE_PRIVATE_KEY` : contenu de la clé PEM sandbox privée (coller intégralement, avec les lignes BEGIN/END).
+   Ne jamais transmettre cette clé à ChatGPT, ni la mettre dans GitHub, dans un fichier de config versionné ou une capture d'écran. Ne réutilise pas cette clé pour une application de production.
+4. Ouvre Joy privée > Mes comptes bancaires > Gérer les comptes > Connecter. Utilise exclusivement une **banque de démonstration/identifiants fictifs de sandbox** fournis par Enable Banking. Choisis ensuite le compte courant qui alimentera le budget et la date de départ.
+5. Contrôle les catégories, les doublons, la récupération d'erreurs et la déconnexion. Les livrets ou placements ne sont affichés que si l'API renvoie effectivement des soldes EUR. Aucun solde manuel n'est modifié automatiquement.
+
+Documentation officielle : https://enablebanking.com/docs/api/reference/ et https://enablebanking.com/docs/api/control-panel/
+
+## Étape 3 — critères à satisfaire avant toute vraie banque
+
+- [ ] Déploiement sandbox réussi, Cloudflare Access réellement configuré, test anonyme et compte autre que le propriétaire refusés.
+- [ ] Session privée expirée/revocation testée ; accès aux pages et à l'API refusé hors session, refus de preview et autre domaine.
+- [ ] Consentement sandbox réel de bout en bout avec données fictives, import et renouvelle/revoque le consentement, tests de pagination et quotas.
+- [ ] Tests sur iPhone/Safari, contrôle des sauvegardes et du comportement au changement de navigateur.
+- [ ] Relecture de sécurité externe indépendante de l'implémentation et du déploiement; aucune certification n'est fournie par ce dépôt.
+
+Une fois la validation faite, un déploiement **distinct** sur `joy-bank.<...>.workers.dev` est à préparer. Il utilise un nouvel identifiant + une nouvelle clé Enable Banking PRODUCTION et l'accès limité aux comptes personnels (service AIS uniquement). La clé réelle ne doit jamais être introduite dans le sandbox. Activer la production requiert `BANK_MODE=PRODUCTION` et `ALLOW_LIVE_BANKING=YES_AFTER_REVIEW` explicitement. Les deux environnements ont des domaines, des instances de stockage et des données navigateur séparés.
+
+## Migration de l'ancienne Joy
+
+Seulement lorsque l'espace privé de production aura été validé : sauvegarde depuis l'ancienne version (Réglages > Exporter une sauvegarde), ouvre la nouvelle adresse privée, puis importe la sauvegarde. **Ne pas importer tes vraies données dans le sandbox.** Conserve le fichier localement; il contient tes données financières en clair. Installe la nouvelle adresse sur ton écran d'accueil. Les deux versions gardent leurs propres données, et Chef reste accessible via son lien.
+
+## Contrôles locaux
+
+```sh
+node build.mjs
+node --test tests/security.test.mjs tests/frontend.test.cjs
+# Si Playwright + Chromium sont installés séparément :
+node tests/browser.test.cjs
+```
+
+Le test Chromium effectue des requêtes vers un mini-serveur local simulé uniquement. Il ne consulte aucun compte réel. Voir [SECURITY-REVIEW.md](SECURITY-REVIEW.md) pour les résultats et les limites.
