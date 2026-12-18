@@ -1,0 +1,10 @@
+dist/
+.wrangler/
+node_modules/
+.env*
+.dev.vars*
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
