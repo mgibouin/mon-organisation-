@@ -1,0 +1,252 @@
+'use strict';
+const KEY='mon-carnet-v1', APP='mon-carnet', VERSION=1;
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const h=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+const monthOf=d=>d.slice(0,7), currentMonth=()=>monthOf(today());
+const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2,11);
+const monthShift=(m,n)=>{let [y,mo]=m.split('-').map(Number);let d=new Date(y,mo-1+n,1,12);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+const daysIn=m=>{let [y,mo]=m.split('-').map(Number);return new Date(y,mo,0).getDate()};
+const occurrenceDate=(m,d)=>m+'-'+String(Math.max(1,Math.min(daysIn(m),d))).padStart(2,'0');
+const mf=new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'}), df=new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'short'}), longDate=new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+const monthName=m=>{let [y,mo]=m.split('-').map(Number);let s=mf.format(new Date(y,mo-1,15));return s[0].toUpperCase()+s.slice(1)};
+const dateName=d=>df.format(new Date(d+'T12:00:00')), fullDate=d=>longDate.format(new Date(d+'T12:00:00'));
+const cents=v=>Math.round(Number(v)*100), money=v=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:v%100?2:0,minimumFractionDigits:v%100?2:0}).format(v/100);
+const SAVING_GROUPS=[
+ {id:'trade-republic',label:'Trade Republic',description:'PEA et placements',icon:'chart'},
+ {id:'la-poste',label:'La Poste',description:'Épargne salariale',icon:'briefcase'},
+ {id:'personal',label:'Mes livrets',description:'Épargne personnelle',icon:'piggy'}
+];
+function goalGroup(g){if(SAVING_GROUPS.some(x=>x.id===g.group))return g.group;let title=g.title.toLowerCase();if(/trade republic|\bpea\b/.test(title))return 'trade-republic';if(/la poste|\bpeg\b|salariale|monétaire/.test(title))return 'la-poste';return 'personal'}
+function groupName(g){return SAVING_GROUPS.find(x=>x.id===goalGroup(g))?.label||'Mes livrets'}
+const types={income:'Revenu',expense:'Dépense',saving:'Épargne'}, colors=['#b77593','#d6a8b8','#9c789e','#e7c6ae','#a4b8aa','#7e93a8','#c2abb6','#b0a7c7'];
+const defaults={income:['Salaire','Aides','Remboursements','Autres revenus'],expense:['Logement','Courses','Transport','Abonnements','Santé','Loisirs','Shopping','Vacances','Charges communes','Autres dépenses'],saving:['Livret A','Livret Jeune','PEA','PEG','Épargne projets','Autre épargne']};
+function fresh(){return {app:APP,version:VERSION,transactions:[],rules:[],overrides:{},goals:[],tasks:[],events:[],limits:{},demo:false}}
+let state=fresh(), storageOK=true, toastTimer;
+try{let raw=localStorage.getItem(KEY);if(raw){let parsed=JSON.parse(raw);if(validBackup(parsed))state=parsed;else throw Error('Format non reconnu')}}catch(e){storageOK=false;console.error(e)}
+let page='budget', tab='month', month=currentMonth(), filter='all', search='', planDate=today(), taskFilter='all';
+function toast(message,error=false){let el=$('#toast');el.textContent=message;el.className='toast show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.className='toast',3400)}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(state));storageOK=true;return true}catch(e){storageOK=false;toast('Stockage indisponible. Exporte une sauvegarde maintenant.',true);return false}}
+function save(msg){let ok=persist();render();if(msg&&ok)toast(msg)}
+function validBackup(s){
+ const txt=(v,n=300)=>typeof v==='string'&&v.length<=n, id=v=>txt(v,150)&&v.length>0, m=v=>txt(v,7)&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v), date=v=>txt(v,10)&&/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v)&&Number(v.slice(8))<=daysIn(v.slice(0,7)), amt=v=>Number.isSafeInteger(v)&&v>=0&&v<=1000000000000, type=v=>Object.hasOwn(types,v);
+ const base=t=>t&&id(t.id)&&txt(t.title,120)&&type(t.type)&&amt(t.amount)&&t.amount>0&&txt(t.category,120)&&txt(t.note??'',500)&&txt(t.goalId??'',150);
+ const tx=t=>base(t)&&date(t.date)&&['planned','done'].includes(t.status);
+ const rule=r=>base(r)&&id(r.group)&&m(r.start)&&(!r.end||m(r.end)&&r.end>=r.start)&&Number.isInteger(r.day)&&r.day>=1&&r.day<=31;
+ const arr=(x,f)=>Array.isArray(x)&&x.length<100000&&x.every(f), time=t=>txt(t,5)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+ return !!(s&&(!s.bank||validateBankBackup(s.bank))&&s.app===APP&&s.version===VERSION&&arr(s.transactions,tx)&&arr(s.rules,rule)&&s.overrides&&typeof s.overrides==='object'&&!Array.isArray(s.overrides)&&Object.keys(s.overrides).length<100000&&Object.entries(s.overrides).every(([k,v])=>txt(k,160)&&/\|\d{4}-\d{2}$/.test(k)&&(v===null||tx(v)))&&arr(s.goals,g=>g&&id(g.id)&&txt(g.title,120)&&amt(g.target)&&amt(g.initial)&&(!g.group||SAVING_GROUPS.some(x=>x.id===g.group)))&&arr(s.tasks,t=>t&&id(t.id)&&txt(t.title,120)&&txt(t.category,120)&&(!t.due||date(t.due))&&typeof t.done==='boolean')&&arr(s.events,e=>e&&id(e.id)&&txt(e.title,120)&&txt(e.category,120)&&date(e.date)&&time(e.start)&&time(e.end)&&e.end>e.start)&&s.limits&&typeof s.limits==='object'&&!Array.isArray(s.limits)&&Object.entries(s.limits).every(([k,v])=>txt(k,120)&&amt(v))&&typeof s.demo==='boolean')
+}
+function getRows(m){
+ const manual=state.transactions.filter(t=>monthOf(t.date)===m).map(t=>({...t,recurring:false}));
+ const rules=state.rules.filter(r=>r.start<=m&&(!r.end||r.end>=m));
+ const groups=new Set();
+ for(const r of rules){
+  if(groups.has(r.group))continue;groups.add(r.group);
+  const k=r.group+'|'+m;
+  if(Object.hasOwn(state.overrides,k)&&state.overrides[k]===null)continue;
+  const over=state.overrides[k];
+  manual.push({...r,date:occurrenceDate(m,r.day),status:'planned',...over,id:k,group:r.group,recurring:true});
+ }
+ return manual.sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title,'fr'));
+}
+function totals(rows,actual=false){let out={income:0,expense:0,saving:0};for(const r of rows)if(!actual||r.status==='done')out[r.type]+=r.amount;return {...out,left:out.income-out.expense-out.saving}}
+function getRule(group,m){return state.rules.find(r=>r.group===group&&r.start<=m&&(!r.end||r.end>=m))}
+function stopRule(group,from){state.rules=state.rules.flatMap(r=>r.group!==group?[r]:r.start>=from?[]:(!r.end||r.end>=from)?[{...r,end:monthShift(from,-1)}]:[r])}
+function saveOccurrence(row,next,scope){let m=monthOf(row.date);
+ if(!row.recurring){state.transactions=state.transactions.map(t=>t.id===row.id?next:t);return}
+ if(scope==='future'){
+  const {bankId,bankSource,bankMerchant,...ruleData}=next;stopRule(row.group,m);state.rules.push({...ruleData,id:uid(),group:row.group,start:m,end:'',day:Number(next.date.slice(8))});
+  // Preserve status and other individual overrides in future months; update current occurrence.
+ }
+ state.overrides[row.group+'|'+m]={...next,id:row.group+'|'+m,date:occurrenceDate(m,Number(next.date.slice(8)))};
+}
+function activeRules(m){return state.rules.filter(r=>!r.end||r.end>=m).sort((a,b)=>a.start.localeCompare(b.start)||a.title.localeCompare(b.title,'fr'))}
+function allMonths(until){let months=new Set(state.transactions.map(t=>monthOf(t.date)).filter(m=>m<=until));for(const r of state.rules){let m=r.start;let end=r.end&&r.end<until?r.end:until;for(let i=0;m<=end&&i<1200;i++,m=monthShift(m,1))months.add(m)}return [...months].sort()}
+function goalBalance(id,until=month){const g=state.goals.find(x=>x.id===id);if(!g)return 0;return g.initial+allMonths(until).reduce((a,m)=>a+getRows(m).filter(r=>r.type==='saving'&&r.status==='done'&&r.goalId===id).reduce((sum,r)=>sum+r.amount,0),0)}
+// Consistent, original line-icon set, completely offline.
+const iconPaths={
+ wallet:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9h18"/><path d="M15 14h3"/>',
+ piggy:'<path d="M19 11a5 5 0 0 0-3-4l-1-3-3 2H9a6 6 0 0 0-6 6v3h3l1 3h3l1-2h3l1 2h3l1-4h2v-3z"/><path d="M8 9h3"/><path d="M16 10h.01"/><path d="M3 11H2"/>',
+ tasks:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m6 11 2 2 4-4"/><path d="M14 10h4M14 14h4"/>',
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/><path d="M8 14h2M14 14h2M8 17h2"/>',
+ settings:'<path d="m10 3-.8 2.4-2.2 1L4.6 6l-2 3.5 1.7 1.8v2.4L2.6 15.5l2 3.5 2.4-.5 2.2 1L10 22h4l.8-2.5 2.2-1 2.4.5 2-3.5-1.7-1.8v-2.4l1.7-1.8-2-3.5-2.4.4-2.2-1L14 3z"/><circle cx="12" cy="12.5" r="3"/>',
+ chart:'<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/><path d="M16 7h4v4"/>',
+ briefcase:'<rect x="3" y="7" width="18" height="13" rx="3"/><path d="M8 7V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M3 12c4 3 14 3 18 0M12 12v3"/>'
+};
+function icon(name){return '<svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(iconPaths[name]||'')+'</svg>'}
+const navItems=[['budget','wallet','Budget'],['savings','piggy','Épargne'],['tasks','tasks','To-do'],['planner','calendar','Planning']];
+function navRender(){
+ $('#desktop-nav').innerHTML=navItems.map(([p,i,l])=>'<button class="nav-button '+(page===p?'active':'')+'" data-action="nav" data-page="'+p+'" '+(page===p?'aria-current="page"':'')+'>'+icon(i)+'<span>'+l+'</span></button>').join('');
+ $('#mobile-nav').innerHTML=navItems.map(([p,i,l])=>'<button class="'+(page===p?'active':'')+'" data-action="nav" data-page="'+p+'" '+(page===p?'aria-current="page"':'')+'>'+icon(i)+'<span>'+l+'</span></button>').join('');
+ let settings=$('#settings-button');settings.innerHTML=icon('settings');settings.classList.toggle('active',page==='settings');if(page==='settings')settings.setAttribute('aria-current','page');else settings.removeAttribute('aria-current');
+}
+function monthPicker(){return '<div class="month-picker"><button class="icon-btn" data-action="prev" aria-label="Mois précédent">‹</button><span>'+h(monthName(month))+'</span><button class="icon-btn" data-action="next" aria-label="Mois suivant">›</button></div>'}
+function header(title,desc,tools='',eyebrow=''){return '<header class="header"><div>'+(eyebrow?'<div class="eyebrow">'+h(eyebrow)+'</div>':'')+'<h1>'+h(title)+'</h1><p>'+h(desc)+'</p></div><div class="header-tools">'+tools+'</div></header>'}
+function button(label,action,style='secondary',extra=''){return '<button class="btn '+style+'" data-action="'+action+'" '+extra+'>'+h(label)+'</button>'}
+function empty(title,desc,action='',buttonLabel=''){return '<div class="empty"><strong>'+h(title)+'</strong><span>'+h(desc)+'</span>'+(action?button(buttonLabel,action,'secondary small'):'')+'</div>'}
+function kpi(label,icon,val,real,cls){return '<div class="card kpi"><div class="kpi-top"><span class="indicator '+cls+'">'+icon+'</span>'+label+'</div><div class="amount">'+money(val)+'</div><small>'+money(real)+' réalisé'+(label==='Dépenses'?'s':'')+'</small></div>'}
+function summary(rows){
+ const a=totals(rows),b=totals(rows,true);
+ return '<div class="hero"><div><div class="description">Reste à vivre prévisionnel</div><div class="big" '+(a.left<0?'style="color:#ffb5bb"':'')+'>'+money(a.left)+'</div><div class="description" style="margin-top:7px">Après dépenses et épargne prévues</div></div><div class="hero-right"><div class="description">Solde réalisé du mois</div><strong '+(b.left<0?'style="color:#ffb5bb"':'')+'>'+money(b.left)+'</strong><div class="description" style="margin-top:4px">Opérations confirmées</div></div></div>'
+ +'<div class="kpis">'+kpi('Revenus','↗',a.income,b.income,'green')+kpi('Dépenses','↘',a.expense,b.expense,'red')+kpi('Épargne','◇',a.saving,b.saving,'')+'</div>';
+}
+function budgetVisuals(rows){
+ const a=totals(rows), groups=Object.create(null);rows.filter(r=>r.type==='expense').forEach(r=>groups[r.category]=(groups[r.category]||0)+r.amount);
+ const cats=Object.entries(groups).sort((a,b)=>b[1]-a[1]);const scale=Math.max(a.income,a.expense+a.saving,1);const remainder=Math.max(0,a.left);
+ let segments=[['Dépenses','#d49db5',a.expense],['Épargne','#92b5a0',a.saving],['Disponible','#ded1d9',remainder]];
+ const budgetBar='<div class="split-track" aria-label="Répartition des revenus">'+segments.map(([l,c,v])=>'<div title="'+h(l+' : '+money(v))+'" style="background:'+c+';width:'+v/scale*100+'%"></div>').join('')+'</div>';
+ const legends=segments.map(([l,c,v])=>'<div><span class="color-dot" style="background:'+c+'"></span><div><small>'+l+'</small><strong>'+money(v)+'</strong></div></div>').join('');
+ const limits=Object.entries(state.limits).filter(([_,v])=>v>0);
+ let bucketRows=[...new Set([...cats.map(([n])=>n),...limits.map(([n])=>n)])].map((n,i)=>{let val=groups[n]||0,limit=state.limits[n]||0,max=limit||Math.max(a.expense,1);return '<div class="category-row"><div class="category-name"><span class="color-dot" style="background:'+colors[i%colors.length]+'"></span><span>'+h(n)+'</span></div><span class="amount-small '+(limit&&val>limit?'negative':'')+'">'+money(val)+(limit?' / '+money(limit):'')+'</span></div><div class="progress-track"><div style="width:'+Math.min(100,val/max*100)+'%;background:'+(limit&&val>limit?'#b3414b':colors[i%colors.length])+'"></div></div>'}).join('');
+ return '<div class="content-grid"><section class="card"><div class="card-head"><div><h2>Où va mon argent ?</h2><p>Répartition du budget prévisionnel</p></div></div>'+budgetBar+'<div class="legend">'+legends+'</div>'+(a.left<0?'<p class="hint negative">Ton prévisionnel dépasse tes revenus de '+money(-a.left)+'.</p>':'<p class="hint">Les transferts vers l’épargne sont séparés des dépenses.</p>')+'</section><section class="card"><div class="card-head"><div><h2>Budgets par catégorie</h2><p>Plafonds mensuels facultatifs, pour suivre ce qu’il te reste.</p></div>'+button('Gérer','limits','secondary small')+'</div>'+(bucketRows||empty('Aucun budget fixé','Définis un plafond ou ajoute une dépense.','limits','Définir un budget'))+'</section></div>';
+}
+function txAmount(t){return (t.type==='income'?'+':'−')+money(t.amount)}
+function txTable(rows){
+ let shown=rows.filter(r=>(filter==='all'||filter===r.type||filter===r.status)&&(r.title+' '+r.category+' '+r.note).toLowerCase().includes(search.toLowerCase()));
+ let filters=[['all','Toutes'],['income','Revenus'],['expense','Dépenses'],['saving','Épargne'],['planned','À confirmer']];
+ return '<section class="card table-card"><div class="card-head"><div><h2>Mes opérations</h2><p>'+rows.length+' opération'+(rows.length===1?'':'s')+' ce mois-ci</p></div>'+button('+ Ajouter','add','secondary small')+'</div><div class="filter-bar">'+filters.map(([v,l])=>'<button class="chip '+(filter===v?'active':'')+'" data-action="filter" data-value="'+v+'">'+l+'</button>').join('')+'<input class="filter-search" aria-label="Rechercher une opération" placeholder="Rechercher…" id="search" value="'+h(search)+'"></div>'
+ +(shown.length?'<div class="table-wrap"><table><thead><tr><th>Libellé</th><th>Date</th><th>Montant</th><th>Statut</th><th></th></tr></thead><tbody>'+shown.map(r=>'<tr><td><span class="tx-label">'+h(r.title)+'</span><span class="tx-sub">'+h(r.category)+' · '+h(dateName(r.date))+(r.recurring?' · Mensuel':'')+(r.bankId?' · Banque':'')+(r.note?' · '+h(r.note):'')+'</span></td><td>'+h(dateName(r.date))+'</td><td class="amount-small '+(r.type==='income'?'positive':r.type==='saving'?'':'negative')+'">'+txAmount(r)+'</td><td><button class="pill '+(r.status==='done'?'done':'warn')+'" data-action="status" data-id="'+h(r.id)+'" title="Changer le statut">'+(r.status==='done'?'Réalisé':'Prévu')+'</button></td><td><div class="row-actions"><button data-action="status" data-id="'+h(r.id)+'" class="edit-symbol" aria-label="Changer le statut de '+h(r.title)+'">'+(r.status==='done'?'✓':'○')+'</button><button data-action="edit" data-id="'+h(r.id)+'" aria-label="Modifier '+h(r.title)+'"><span class="edit-label">Modifier</span><span class="edit-symbol">⋯</span></button></div></td></tr>').join('')+'</tbody></table></div>':'<div class="table-empty">'+empty(rows.length?'Aucun résultat':'Ton budget commence ici',rows.length?'Essaie un autre filtre.':'Ajoute tes revenus, ton loyer ou une première dépense.',rows.length?'':'add','Ajouter une opération')+'</div>')+'</section>'
+}
+function recurringView(){let rules=activeRules(month);return '<section class="card"><div class="card-head"><div><h2>Automatisations mensuelles</h2><p>Chaque règle crée une opération prévue à la date choisie.</p></div>'+button('+ Règle','add-rule','')+'</div><div class="section-list">'+(rules.length?rules.map(r=>'<div class="card rule-card"><div class="rule-info"><div class="rule-title">'+h(r.title)+'</div><p>'+h(types[r.type])+' · '+h(r.category)+' · le '+r.day+' de chaque mois</p><p>Depuis '+h(monthName(r.start))+(r.end?' · jusqu’à '+h(monthName(r.end)):'')+'</p></div><strong class="amount-small">'+money(r.amount)+'</strong><div class="row-actions"><button data-action="edit-rule" data-id="'+h(r.id)+'">Modifier</button><button data-action="stop-rule" data-id="'+h(r.id)+'">Arrêter</button></div></div>').join(''):empty('Pas encore de règle','Programme ton salaire, ton loyer ou un virement vers l’épargne.','add-rule','Créer une règle'))+'</div><p class="hint">Les opérations mensuelles sont prévues, pas confirmées. Tu peux modifier ou supprimer une occurrence sans changer les autres mois.</p></section>'}
+function yearView(){const y=month.slice(0,4);let series=Array.from({length:12},(_,i)=>{let m=y+'-'+String(i+1).padStart(2,'0'); return {m,...totals(getRows(m),true)}});
+ let sum=series.reduce((a,r)=>({income:a.income+r.income,expense:a.expense+r.expense,saving:a.saving+r.saving,left:a.left+r.left}),{income:0,expense:0,saving:0,left:0}), max=Math.max(1,...series.flatMap(r=>[r.income,r.expense+r.saving]));
+ return '<div class="kpis">'+kpi('Revenus','↗',sum.income,sum.income,'green')+kpi('Dépenses','↘',sum.expense,sum.expense,'red')+kpi('Épargne','◇',sum.saving,sum.saving,'')+'</div><section class="card"><div class="card-head"><div><h2>Évolution '+y+'</h2><p>Les opérations réalisées uniquement</p></div><div class="row-actions"><button data-action="year-prev">‹ '+(Number(y)-1)+'</button><button data-action="year-next">'+(Number(y)+1)+' ›</button></div></div><div class="legend" style="margin-top:0"><div><span class="color-dot" style="background:#91b79d"></span>Revenus</div><div><span class="color-dot" style="background:#ce94ae"></span>Dépenses + épargne</div></div><div class="year-bars">'+series.map(r=>'<div class="year-bar" title="'+h(monthName(r.m)+' : '+money(r.income)+' / '+money(r.expense+r.saving))+'"><div class="bar-pair"><div style="height:'+r.income/max*100+'%;background:#91b79d"></div><div style="height:'+(r.expense+r.saving)/max*100+'%;background:#ce94ae"></div></div><span>'+h(monthName(r.m).slice(0,3))+'</span></div>').join('')+'</div><div class="table-wrap annual-table"><table><thead><tr><th>Mois</th><th>Revenus</th><th>Dépenses</th><th>Épargne</th><th>Solde</th></tr></thead><tbody>'+series.map(r=>'<tr><td><button class="text-btn" data-action="go-month" data-month="'+r.m+'">'+h(monthName(r.m))+'</button></td><td>'+money(r.income)+'</td><td>'+money(r.expense)+'</td><td>'+money(r.saving)+'</td><td class="'+(r.left<0?'negative':'positive')+'">'+money(r.left)+'</td></tr>').join('')+'</tbody></table></div></section>'}
+function budgetPage(){let rows=getRows(month);return header('Mon budget','Un regard clair sur ton argent.',monthPicker()+button('+ Nouvelle opération','add',''),'Mes finances')+(typeof bankCard==='function'?bankCard():'')+(state.demo?'<div class="notice"><span>Mode démonstration — montants fictifs. Commence à zéro quand tu es prête.</span>'+button('Vider la démo','clear-demo','secondary small')+'</div>':'')+'<div class="tabs">'+[['month','Vue mensuelle'],['rules','Récurrences'],['year','Bilan annuel']].map(([v,l])=>'<button class="tab '+(tab===v?'active':'')+'" data-action="tab" data-value="'+v+'">'+l+'</button>').join('')+'</div>'+(tab==='rules'?recurringView():tab==='year'?yearView():summary(rows)+(!rows.length&&!state.demo?'<div class="demo-row">Tu peux voir un exemple fictif avant de commencer. <button class="text-btn" data-action="demo">Voir un exemple</button></div>':'')+budgetVisuals(rows)+txTable(rows))}
+function savingsPage(){
+ const rows=getRows(month),a=totals(rows),b=totals(rows,true);
+ const total=state.goals.reduce((sum,g)=>sum+goalBalance(g.id),0);
+ const groups=SAVING_GROUPS.map(group=>{
+  const accounts=state.goals.filter(g=>goalGroup(g)===group.id);
+  const sum=accounts.reduce((v,g)=>v+goalBalance(g.id),0);
+  const cards=accounts.map(g=>{
+   const balance=goalBalance(g.id),target=g.target;
+   return '<div class="saving-account"><div class="account-heading"><h3>'+h(g.title)+'</h3><button class="text-btn" data-action="edit-goal" data-id="'+h(g.id)+'" aria-label="Modifier '+h(g.title)+'">Modifier</button></div><div class="account-balance">'+money(balance)+'</div>'
+   +(target?'<small>Objectif : '+money(target)+'</small><div class="progress-track"><div style="width:'+Math.min(100,balance/target*100)+'%"></div></div><small>'+Math.round(balance/target*100)+' % · '+(balance>=target?'Objectif atteint':money(target-balance)+' restant')+'</small>':'<small>Solde suivi, sans objectif fixé</small>')
+   +'<div class="account-actions">'+button('+ Virement','goal-transfer','secondary small','data-id="'+h(g.id)+'"')+'</div></div>';
+  }).join('');
+  return '<section class="card saving-group"><div class="group-heading"><span class="group-icon">'+icon(group.icon)+'</span><div><h2>'+h(group.label)+'</h2><small>'+h(group.description)+'</small></div></div><div class="group-total-label">Solde suivi</div><div class="group-total">'+money(sum)+'</div>'+cards+(!accounts.length?'<p class="group-empty">Ajoute un compte ou un placement pour suivre ton épargne ici.</p>':'')+button('+ Ajouter un compte','add-goal','secondary small account-add','data-group="'+h(group.id)+'"')+'</section>';
+ }).join('');
+ const unassigned=rows.filter(r=>r.type==='saving'&&(!r.goalId||!state.goals.some(g=>g.id===r.goalId))).reduce((sum,r)=>sum+r.amount,0);
+ return header('Mon épargne','Retrouve tes livrets, tes placements et ton épargne salariale.',monthPicker()+button('+ Ajouter un compte','add-goal',''),'Mes finances')
+  +'<div class="kpis"><div class="card kpi"><div class="kpi-top"><span class="indicator">◇</span>Prévu ce mois-ci</div><div class="amount">'+money(a.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">✓</span>Épargné ce mois-ci</div><div class="amount">'+money(b.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">↑</span>Total suivi</div><div class="amount">'+money(total)+'</div></div></div><div class="saving-groups">'+groups+'</div>'
+  +(unassigned?'<div class="notice savings-note"><span>'+money(unassigned)+' de virements ce mois-ci ne sont associés à aucun compte. Pour les catégoriser, modifie ces opérations dans le budget et sélectionne le compte associé.</span>'+button('Voir le budget','nav','secondary small','data-page="budget"')+'</div>':'')
+  +(typeof bankBalancesCard==='function'?bankBalancesCard():'')
+  +'<p class="hint savings-note">Chaque solde suivi correspond au solde de départ et aux virements réalisés liés au compte, jusqu’au mois sélectionné. Les intérêts et variations de marché ne sont pas calculés automatiquement. Tu peux modifier le solde de départ et fixer un objectif facultatif.</p>';
+}
+function tasksPage(){let tasks=state.tasks.filter(t=>taskFilter==='all'||(taskFilter==='done'?t.done:!t.done)).sort((a,b)=>Number(a.done)-Number(b.done)||(a.due||'9999').localeCompare(b.due||'9999'));
+ return header('Ma to-do list','Tout ce que je ne veux pas oublier.',button('+ Nouvelle tâche','add-task',''))+'<div class="tabs">'+[['all','Toutes'],['open','À faire'],['done','Terminées']].map(([v,l])=>'<button class="tab '+(taskFilter===v?'active':'')+'" data-action="task-filter" data-value="'+v+'">'+l+'</button>').join('')+'</div><section class="card"><div class="card-head"><h2>Mes tâches</h2><small>'+state.tasks.filter(t=>t.done).length+' / '+state.tasks.length+' terminées</small></div>'+(tasks.length?tasks.map(t=>'<div class="task-row '+(t.done?'done':'')+'"><input type="checkbox" aria-label="Terminer '+h(t.title)+'" data-task="'+h(t.id)+'" '+(t.done?'checked':'')+'><div class="task-text"><strong>'+h(t.title)+'</strong><small>'+h(t.category)+(t.due?' · '+h(dateName(t.due)):'')+'</small></div><button class="text-btn" data-action="edit-task" data-id="'+h(t.id)+'">Modifier</button></div>').join(''):empty('Aucune tâche ici','Ajoute une tâche et une échéance si tu le souhaites.','add-task','Ajouter une tâche'))+'</section>';
+}
+const mins=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+function plannerPage(){const events=state.events.filter(e=>e.date===planDate).sort((a,b)=>a.start.localeCompare(b.start));let hourStart=Math.min(6,...events.map(e=>Math.floor(mins(e.start)/60))),hourEnd=Math.max(23,...events.map(e=>Math.ceil(mins(e.end)/60)));let n=hourEnd-hourStart, hours=Array.from({length:n},(_,i)=>String(hourStart+i).padStart(2,'0')+':00');let tools='<div class="month-picker"><button class="icon-btn" data-action="day-prev" aria-label="Jour précédent">‹</button><input type="date" id="plan-date" aria-label="Date du planning" value="'+h(planDate)+'" style="border:0;background:white;max-width:122px"><button class="icon-btn" data-action="day-next" aria-label="Jour suivant">›</button></div>'+button('+ Bloc','add-event','');
+ return header('Mon planning',fullDate(planDate),tools)+'<section class="card"><div class="card-head"><h2>Ma journée</h2><small>'+events.length+' bloc'+(events.length===1?'':'s')+'</small></div><div class="planner"><div class="hours">'+hours.map(t=>'<div>'+t+'</div>').join('')+'</div><div class="hour-lines">'+hours.map(()=>'<div class="hour-line"></div>').join('')+'<div class="event-area">'+events.map(e=>{let top=(mins(e.start)-hourStart*60)*.8, height=(mins(e.end)-mins(e.start))*.8;return '<button class="event-block" style="top:'+top+'px;height:'+Math.max(24,height-3)+'px" data-action="edit-event" data-id="'+h(e.id)+'" title="'+h(e.title+' · '+e.start+'–'+e.end)+'"><strong>'+h(e.title)+'</strong>'+h(e.start+' – '+e.end+' · '+e.category)+'</button>'}).join('')+'</div></div></div></section>';
+}
+function settingsPage(){return header('Mes réglages','Tes données t’appartiennent.',button('Me déconnecter','bank-lock','secondary'))+'<div class="settings-grid"><section class="card"><h2>Sauvegarde complète</h2><p>Exporte tes opérations, récurrences, objectifs, tâches et planning dans un fichier JSON. Conserve-le dans un endroit privé.</p>'+button('Exporter une sauvegarde','export','')+'</section><section class="card"><h2>Restaurer une sauvegarde</h2><p>Importe un fichier JSON exporté depuis Joy. Le contenu actuel sera remplacé après confirmation.</p>'+button('Importer une sauvegarde','import','secondary')+'</section><section class="card"><h2>Exporter le budget</h2><p>Ouvre tes opérations du mois sélectionné dans un tableur. Les montants sont en euros, avec leur statut réel ou prévu.</p>'+button('Exporter CSV','export-csv','secondary')+'</section><section class="card"><h2>Installation</h2><p>Sur iPhone : ouvre le site dans Safari, touche Partager puis Sur l’écran d’accueil. Sur ordinateur : utilise l’option d’installation de ton navigateur, si disponible.</p><small>Les données budgétaires restent dans ce navigateur. La connexion bancaire utilise ton espace privé. Les sauvegardes JSON contiennent des données personnelles non chiffrées : garde-les en lieu sûr.</small></section><section class="card"><h2>Mes repas et courses</h2><p>Chef, ton espace indépendant pour les recettes, les courses et les repas de la semaine.</p><a class="btn secondary" href="https://mgibouin.github.io/mon-organisation-/chef/" target="_blank" rel="noopener noreferrer">Ouvrir Chef →</a></section><section class="card"><h2>Réinitialiser</h2><p>Supprime toutes les informations locales. Exporte d’abord une sauvegarde si tu veux les conserver.</p>'+button('Tout effacer','reset','danger')+'</section></div>'}
+function render(){navRender();let content=page==='budget'?budgetPage():page==='savings'?savingsPage():page==='tasks'?tasksPage():page==='planner'?plannerPage():settingsPage();$('#main').innerHTML=(!storageOK?'<div class="notice">Le stockage local est indisponible. Exporte tes données avant de fermer l’application.</div>':'')+content;}
+function dialog(title,content,submit='Enregistrer',deleteAction='',deleteId=''){let d=$('#dialog');if(d.open)d.close();d.innerHTML='<form id="dialog-form"><div class="dialog-head"><h2>'+h(title)+'</h2><button type="button" class="icon-btn" data-action="close" aria-label="Fermer">×</button></div><div class="dialog-content">'+content+'<div class="form-error" id="form-error" role="alert"></div></div><div class="dialog-footer">'+(deleteAction?'<button type="button" class="btn secondary delete" data-action="'+deleteAction+'" data-id="'+h(deleteId)+'">Supprimer</button>':'')+'<button type="button" class="btn secondary" data-action="close">Annuler</button><button class="btn" type="submit">'+h(submit)+'</button></div></form>';d.showModal()}
+function field(label,name,type,value='',extra=''){return '<div class="field"><label for="f-'+name+'">'+h(label)+'</label><input id="f-'+name+'" name="'+name+'" type="'+type+'" value="'+h(value)+'" '+extra+'></div>'}
+function select(label,name,options,selected){return '<div class="field"><label for="f-'+name+'">'+h(label)+'</label><select id="f-'+name+'" name="'+name+'">'+options.map(([v,l])=>'<option value="'+h(v)+'" '+(selected===v?'selected':'')+'>'+h(l)+'</option>').join('')+'</select></div>'}
+function categoryOptions(type){return [...new Set([...defaults[type],...state.transactions.filter(t=>t.type===type).map(t=>t.category),...state.rules.filter(t=>t.type===type).map(t=>t.category)])]}
+let onSubmit=null;
+const err=msg=>{$('#form-error').textContent=msg;return false};
+function chooseCategory(type){let list=$('#categories');if(list)list.innerHTML=categoryOptions(type).map(v=>'<option value="'+h(v)+'"></option>').join('');let goal=$('#goal-field');if(goal)goal.hidden=type!=='saving'}
+function openTransaction(row=null,opts={}){
+ let type=opts.type||row?.type||'expense', date=row?.date|| (month===currentMonth()?today():month+'-01'), goalId=opts.goalId||row?.goalId||'';
+ if(opts.rule&&row?.start)date=occurrenceDate(row.start>month?row.start:month,row.day);
+ let rec=opts.rule||row?.recurring;
+ let title=opts.rule?(row?'Modifier la règle':'Nouvelle règle mensuelle'):(row?'Modifier l’opération':'Nouvelle opération');
+ let content=select('Type','type',Object.entries(types),type)+field('Libellé','title','text',row?.title||'','required maxlength="120" placeholder="Ex. Salaire, courses, loyer"')+'<div class="field-grid">'+field('Montant (€)','amount','number',row?row.amount/100:'','required min="0.01" max="10000000000" step="0.01" inputmode="decimal"')+field(rec?'Date / jour mensuel':'Date','date','date',date,'required min="1900-01-01" max="2199-12-31" '+(row?.recurring&&!opts.rule?'readonly':''))+'</div><div class="field"><label for="f-category">Catégorie (modifiable)</label><input list="categories" name="category" id="f-category" value="'+h(row?.category|| (goalId?state.goals.find(g=>g.id===goalId)?.title||'':'') )+'" required maxlength="120" placeholder="Ex. Courses"><datalist id="categories"></datalist></div><div id="goal-field" '+(type!=='saving'?'hidden':'')+'>'+select('Compte d’épargne associé','goalId',[['','Aucun compte'],...state.goals.map(g=>[g.id,groupName(g)+' · '+g.title])],goalId)+'</div>'+(!opts.rule?select('Statut','status',[['done','Réalisé'],['planned','Prévu']],row?.status||'done'):'')+field('Note (facultative)','note','text',row?.note||'','maxlength="500"');
+ if(!row&&!opts.rule)content+='<label class="checkline"><input type="checkbox" name="repeat"><span>Répéter tous les mois<small>Les occurrences futures seront prévues jusqu’à confirmation.</small></span></label>';
+ if(row?.recurring&&!opts.rule)content+='<div class="label">Appliquer les modifications</div><div class="choice"><label><input type="radio" name="scope" value="one" checked> Ce mois uniquement</label><label><input type="radio" name="scope" value="future"> Ce mois et les suivants</label></div>';
+ if(opts.rule&&row)content+='<p class="hint">Les changements prennent effet à la date choisie, sans modifier les mois précédents.</p>';
+ dialog(title,content,'Enregistrer',row&&!opts.rule?'delete-tx':'',row?.id||'');chooseCategory(type);
+ onSubmit=fd=>{
+  let t={id:row&&!row.recurring&&!opts.rule?row.id:uid(),type:fd.get('type'),title:fd.get('title').trim(),amount:cents(fd.get('amount')),date:fd.get('date'),category:fd.get('category').trim(),note:fd.get('note').trim(),goalId:fd.get('type')==='saving'?fd.get('goalId')||'':'',status:opts.rule?'planned':fd.get('status')};
+  if(!t.title||!t.category||!Number.isSafeInteger(t.amount)||t.amount<=0||!t.date)return err('Renseigne tous les champs requis.');
+   if(row&&typeof bankLearn==='function')bankLearn(row,t);
+  let m=monthOf(t.date);
+  if(opts.rule){
+   if(row&&m<row.start)return err('La date ne peut pas précéder le début de la règle.');
+   let group=row?.group||uid();if(row)stopRule(group,m);
+   state.rules.push({...t,id:uid(),group,start:m,end:'',day:Number(t.date.slice(8))});
+   month=m;page='budget';tab='rules';
+  } else if(row){saveOccurrence(row,t,fd.get('scope')||'one');month=m;}
+  else if(fd.get('repeat')){let group=uid();state.rules.push({...t,id:uid(),group,start:m,end:'',day:Number(t.date.slice(8))});state.overrides[group+'|'+m]={...t,id:group+'|'+m};month=m}
+  else {state.transactions.push(t);month=m}
+  $('#dialog').close();save('Opération enregistrée');return true;
+ }
+}
+function confirmDelete(row){let recurring=row.recurring;dialog('Supprimer l’opération','<p>Supprimer « '+h(row.title)+' » ?</p>'+(recurring?'<div class="choice"><label><input type="radio" name="scope" value="one" checked> Ce mois uniquement</label><label><input type="radio" name="scope" value="future"> Ce mois et les suivants</label></div>':''),'Supprimer');onSubmit=fd=>{if(recurring){if(fd.get('scope')==='future')stopRule(row.group,monthOf(row.date));else state.overrides[row.id]=null;}else state.transactions=state.transactions.filter(t=>t.id!==row.id);$('#dialog').close();save('Opération supprimée')}}
+function openLimits(){let names=[...new Set([...defaults.expense,...Object.keys(state.limits),...getRows(month).filter(r=>r.type==='expense').map(r=>r.category)])];dialog('Budgets par catégorie','<p class="muted" style="margin-bottom:14px">Fixe un montant maximum par mois. Par exemple, 250 € pour les courses. L’application compare tes dépenses à ce montant ; aucun argent n’est déplacé. Laisse vide pour ne pas fixer de limite.</p>'+names.map((n,i)=>field(n,'limit-'+i,'number',state.limits[n]?state.limits[n]/100:'','min="0" max="10000000000" step="0.01" inputmode="decimal"')).join(''));onSubmit=fd=>{state.limits=Object.fromEntries(names.map((name,i)=>[name,cents(fd.get('limit-'+i)||0)]).filter(([n,v])=>v>0));$('#dialog').close();save('Budgets enregistrés')}}
+function openGoal(g=null,preferredGroup='personal'){
+ const group=g?goalGroup(g):preferredGroup;
+ dialog(g?'Modifier le compte':'Nouveau compte d’épargne',select('Catégorie','group',SAVING_GROUPS.map(x=>[x.id,x.label]),group)
+ +field('Nom du compte / placement','title','text',g?.title||'','required maxlength="120" placeholder="Ex. PEA, PEG, Livret A"')
+ +field('Solde de départ (€)','initial','number',g?g.initial/100:0,'required min="0" max="10000000000" step="0.01" inputmode="decimal"')
+ +field('Objectif (€) — facultatif','target','number',g?.target?g.target/100:'','min="0" max="10000000000" step="0.01" inputmode="decimal"')
+ +'<p class="hint">Le solde de départ ne doit pas inclure les virements que tu as déjà enregistrés dans Joy. Tu n’as pas besoin de fixer un objectif pour suivre un compte.</p>','Enregistrer',g?'delete-goal':'',g?.id||'');
+ onSubmit=fd=>{
+  let next={id:g?.id||uid(),title:fd.get('title').trim(),group:fd.get('group'),target:cents(fd.get('target')||0),initial:cents(fd.get('initial'))};
+  if(!next.title||next.target<0||next.initial<0||!SAVING_GROUPS.some(x=>x.id===next.group))return err('Vérifie les informations du compte.');
+  state.goals=g?state.goals.map(x=>x.id===g.id?next:x):[...state.goals,next];$('#dialog').close();save('Compte d’épargne enregistré')
+ };
+}
+function openTask(t=null){dialog(t?'Modifier la tâche':'Nouvelle tâche',field('Tâche','title','text',t?.title||'','required maxlength="120"')+field('Catégorie','category','text',t?.category||'Personnel','required maxlength="120" list="task-categories"')+'<datalist id="task-categories"><option>Personnel</option><option>École</option><option>Alternance</option><option>Maison</option></datalist>'+field('Échéance','due','date',t?.due||''),'Enregistrer',t?'delete-task':'',t?.id||'');onSubmit=fd=>{let next={id:t?.id||uid(),title:fd.get('title').trim(),category:fd.get('category').trim(),due:fd.get('due'),done:t?.done||false};if(!next.title)return err('Saisis une tâche.');state.tasks=t?state.tasks.map(x=>x.id===t.id?next:x):[...state.tasks,next];$('#dialog').close();save('Tâche enregistrée')}}
+function openEvent(e=null){dialog(e?'Modifier le bloc':'Nouveau bloc horaire',field('Activité','title','text',e?.title||'','required maxlength="120"')+field('Module','category','text',e?.category||'Personnel','required maxlength="120" list="event-categories"')+'<datalist id="event-categories"><option>Personnel</option><option>École</option><option>Alternance</option><option>Sport</option></datalist>'+field('Date','date','date',e?.date||planDate,'required')+'<div class="field-grid">'+field('Début','start','time',e?.start||'09:00','required')+field('Fin','end','time',e?.end||'10:00','required')+'</div>','Enregistrer',e?'delete-event':'',e?.id||'');onSubmit=fd=>{let next={id:e?.id||uid(),title:fd.get('title').trim(),category:fd.get('category').trim(),date:fd.get('date'),start:fd.get('start'),end:fd.get('end')};if(!next.title||next.end<=next.start)return err('La fin doit être après le début.');if(state.events.some(x=>x.id!==next.id&&x.date===next.date&&x.start<next.end&&x.end>next.start))return err('Ce bloc chevauche une autre activité.');state.events=e?state.events.map(x=>x.id===e.id?next:x):[...state.events,next];planDate=next.date;$('#dialog').close();save('Bloc enregistré')}}
+function confirmAction(title,description,fn){dialog(title,'<p>'+h(description)+'</p>','Confirmer');onSubmit=()=>{$('#dialog').close();fn()}}
+function sample(){if(state.transactions.length||state.rules.length||state.goals.length||state.tasks.length||state.events.length||Object.keys(state.limits).length||Object.keys(state.overrides).length)return toast('La démonstration nécessite un carnet vide.',true);let m=month;function row(title,type,amount,category,day,status='done',goalId=''){return {id:uid(),title,type,amount:cents(amount),category,date:occurrenceDate(m,day),status,note:'',goalId}}function recurring(title,type,amount,category,day,status='done',goalId=''){let t=row(title,type,amount,category,day,status,goalId),group=uid();state.rules.push({...t,group,start:m,end:'',day});state.overrides[group+'|'+m]={...t,id:group+'|'+m}}
+ let goal={id:uid(),title:'Épargne voyages',target:100000,initial:25000,group:'personal'};state.goals.push(goal);
+ recurring('Salaire','income',1700,'Salaire',1);recurring('Loyer','expense',540,'Logement',3);recurring('Internet','expense',25,'Abonnements',5);recurring('Virement épargne','saving',150,'Épargne projets',8,'done',goal.id);recurring('Transport','expense',42,'Transport',15,'planned');
+ state.transactions.push(row('Courses de la semaine','expense',64.8,'Courses',6),row('Café et déjeuner','expense',19.5,'Loisirs',8),row('Électricité','expense',57,'Logement',12,'planned'),row('Courses','expense',43.2,'Courses',13));state.limits={'Courses':24000,'Loisirs':12000,'Logement':65000};state.demo=true;
+ save('Exemple fictif chargé');
+}
+function download(name,content,type){let blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
+function exportBackup(){download('joy-'+today()+'.json',JSON.stringify(state,null,2),'application/json');toast('Sauvegarde préparée')}
+function exportCSV(){let csvCell=v=>{let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};let rows=getRows(month);let content='\uFEFF'+[['Date','Libellé','Type','Catégorie','Montant EUR','Statut','Récurrent','Note'],...rows.map(r=>[r.date,r.title,types[r.type],r.category,(r.amount/100).toFixed(2).replace('.',','),r.status==='done'?'Réalisé':'Prévu',r.recurring?'Oui':'Non',r.note])].map(r=>r.map(csvCell).join(';')).join('\r\n');download('budget-'+month+'.csv',content,'text/csv;charset=utf-8');toast('Export préparé')}
+document.addEventListener('click',e=>{
+ let b=e.target.closest('[data-action]');if(!b)return;e.preventDefault();let a=b.dataset.action,id=b.dataset.id,row=id?getRows(month).find(r=>r.id===id):null;
+ switch(a){
+ case 'nav':page=b.dataset.page;render();window.scrollTo(0,0);break;
+ case 'prev':month=monthShift(month,-1);render();break;
+ case 'next':month=monthShift(month,1);render();break;
+ case 'tab':tab=b.dataset.value;render();break;
+ case 'filter':filter=b.dataset.value;render();break;
+ case 'add':openTransaction();break;
+ case 'add-rule':openTransaction(null,{rule:true});break;
+ case 'edit':if(row)openTransaction(row);break;
+ case 'delete-tx':if(row)confirmDelete(row);break;
+ case 'status':if(row){let status=row.status==='done'?'planned':'done';if(row.recurring){let ov=state.overrides[row.id];state.overrides[row.id]={...row,...ov,status,id:row.id}}else state.transactions=state.transactions.map(t=>t.id===id?{...t,status}:t);save(status==='done'?'Opération confirmée':'Opération à confirmer');}break;
+ case 'edit-rule':{let r=state.rules.find(x=>x.id===id);if(r)openTransaction(r,{rule:true});break}
+ case 'stop-rule':{let r=state.rules.find(x=>x.id===id);if(r){let from=r.start>month?r.start:month;confirmAction('Arrêter la règle','La règle sera arrêtée à partir de '+monthName(from)+'. Les mois précédents sont conservés.',()=>{stopRule(r.group,from);save('Règle arrêtée')});}break}
+ case 'limits':openLimits();break;
+ case 'year-prev':month=monthShift(month,-12);render();break;
+ case 'year-next':month=monthShift(month,12);render();break;
+ case 'go-month':month=b.dataset.month;tab='month';render();break;
+ case 'add-goal':openGoal(null,b.dataset.group||'personal');break;
+ case 'edit-goal':openGoal(state.goals.find(x=>x.id===id));break;
+ case 'delete-goal':confirmAction('Supprimer le compte','Le compte sera supprimé de la vue épargne. Les virements déjà enregistrés resteront dans ton budget.',()=>{state.goals=state.goals.filter(x=>x.id!==id);save('Compte supprimé')});break;
+ case 'goal-transfer':openTransaction(null,{type:'saving',goalId:id});break;
+ case 'task-filter':taskFilter=b.dataset.value;render();break;
+ case 'add-task':openTask();break;
+ case 'edit-task':openTask(state.tasks.find(x=>x.id===id));break;
+ case 'delete-task':confirmAction('Supprimer la tâche','Supprimer définitivement cette tâche ?',()=>{state.tasks=state.tasks.filter(x=>x.id!==id);save('Tâche supprimée')});break;
+ case 'day-prev':case 'day-next':{let d=new Date(planDate+'T12:00:00');d.setDate(d.getDate()+(a==='day-prev'?-1:1));planDate=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');render();break}
+ case 'add-event':openEvent();break;
+ case 'edit-event':openEvent(state.events.find(x=>x.id===id));break;
+ case 'delete-event':confirmAction('Supprimer le bloc','Supprimer définitivement ce bloc horaire ?',()=>{state.events=state.events.filter(x=>x.id!==id);save('Bloc supprimé')});break;
+ case 'close':$('#dialog').close();break;
+ case 'export':exportBackup();break;
+ case 'export-csv':exportCSV();break;
+ case 'import':$('#restore').click();break;
+ case 'reset':confirmAction('Tout effacer ?','Toutes les données de cet appareil seront supprimées. Cette action est irréversible sans sauvegarde.',()=>{state=fresh();save('Carnet réinitialisé')});break;
+ case 'demo':sample();break;
+ case 'clear-demo':confirmAction('Repartir à zéro ?','La démonstration et toutes les données saisies depuis seront supprimées.',()=>{state=fresh();save('Carnet prêt à être personnalisé')});break;
+ }
+});
+document.addEventListener('submit',e=>{if(e.target.id==='dialog-form'){e.preventDefault();if(e.target.reportValidity()&&onSubmit)onSubmit(new FormData(e.target))}});
+document.addEventListener('change',e=>{let t=e.target;if(t.id==='f-type'){chooseCategory(t.value);$('#f-category').value=''}if(t.dataset.task){state.tasks=state.tasks.map(x=>x.id===t.dataset.task?{...x,done:t.checked}:x);save()}if(t.id==='plan-date'&&t.value){planDate=t.value;render()}});
+document.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;let pos=e.target.selectionStart;render();let input=$('#search');input.focus();input.setSelectionRange(pos,pos)}});
+$('#restore').addEventListener('change',async e=>{let file=e.target.files[0];e.target.value='';if(!file)return;try{if(file.size>20*1024*1024)throw Error('Fichier trop volumineux');let parsed=JSON.parse(await file.text());if(!validBackup(parsed))throw Error('Fichier non reconnu ou invalide');confirmAction('Restaurer cette sauvegarde ?','Les données actuelles seront remplacées par le contenu du fichier.',()=>{state=parsed;save('Sauvegarde restaurée')})}catch(err){toast(err.message||'Impossible de lire la sauvegarde',true)}});
+window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){try{let parsed=JSON.parse(e.newValue);if(validBackup(parsed)){state=parsed;render()}}catch{}}});
+// No service worker: private pages must pass the server authentication on each navigation.
+render();
+if(typeof bankInit==='function')bankInit();
