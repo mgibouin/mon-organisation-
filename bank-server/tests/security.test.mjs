@@ -80,7 +80,7 @@ test("native trusted Access context in sandbox requires exact audience and owner
   assert.equal(r.status,401);const body=await r.json();assert.match(body.error,new RegExp("\\["+code+"\\]"));assert.doesNotMatch(body.error,/example.test|private diagnostic/);
  }
  assert.equal((await worker.fetch(request(),{...env,OWNER_EMAIL:""},context(AUD,OWNER))).status,401);
- assert.equal((await worker.fetch(request(),{...env,BANK_MODE:"PRODUCTION"},context(AUD,OWNER))).status,401);
+ assert.equal((await worker.fetch(request(),{...env,BANK_MODE:"PRODUCTION"},context(AUD,OWNER))).status,200);
  assert.equal((await worker.fetch(new Request("https://other.workers.dev/api/security-status"),env,context(AUD,OWNER))).status,403);
  assert.equal((await worker.fetch(request(),env,{})).status,401);
 });
@@ -173,4 +173,27 @@ test("sandbox consent permits exact documented legacy HTTPS origin and rejects u
    providerAuthUrl=raw;const refused=await connect();assert.equal(refused.status,502);const {error}=await refused.json();assert.match(error,/^Lien d’autorisation inattendu\. \[/);assert.doesNotMatch(error,/do-not-disclose|\/ais\/start|sessionid|evil@/);assert.equal(store.has("state:"+authState),false);
   }
  }finally{providerAuthUrl="https://auth.enablebanking.com/ais/start?sessionid=fake"}
+});
+
+test("production preparation stays private and all bank routes are blocked before credentials or provider requests",async()=>{
+ const prodOrigin="https://joy-bank.test.workers.dev";
+ const prod={...env,APP_ORIGIN:prodOrigin,BANK_MODE:"PRODUCTION",ALLOW_LIVE_BANKING:"NO",ENABLE_PRIVATE_KEY:"",ENABLE_APP_ID:""};
+ const ctx=(aud,email)=>({access:{aud,async getIdentity(){return {email}}}});
+ const request=(path,method="GET")=>new Request(prodOrigin+path,{method,headers:method==="POST"?{Origin:prodOrigin,"Content-Type":"application/json"}:{},body:method==="POST"?"{}":undefined});
+ const before=providerCalls.length;
+ for(const path of ["/","/vault.js","/api/security-status","/api/status","/api/banks"]) {
+  assert.equal((await worker.fetch(request(path),prod)).status,401);
+  assert.equal((await worker.fetch(request(path),prod,ctx(AUD,"someone-else@example.test"))).status,401);
+  assert.equal((await worker.fetch(request(path),prod,ctx("wrong-audience",OWNER))).status,401);
+ }
+ const health=await worker.fetch(request("/api/security-status"),prod,ctx(AUD,OWNER));
+ assert.deepEqual(await health.json(),{ok:true,mode:"PRODUCTION",bankBlocked:true});
+ assert.equal((await worker.fetch(request("/"),prod,ctx(AUD,OWNER))).status,200);
+ for(const [path,method] of [["/api/status","GET"],["/api/banks","GET"],["/api/callback","GET"],["/api/connect","POST"],["/api/sync","POST"],["/api/disconnect","POST"]]) {
+  const r=await worker.fetch(request(path,method),prod,ctx(AUD,OWNER));assert.equal(r.status,503);assert.match((await r.json()).error,/réelle désactivée/);
+ }
+ assert.equal(providerCalls.length,before);
+ assert.equal((await worker.fetch(request("/api/payments","POST"),prod,ctx(AUD,OWNER))).status,404);
+ assert.equal((await worker.fetch(request("/api/status"),{...prod,ALLOW_LIVE_BANKING:"YES_AFTER_REVIEW"},ctx(AUD,OWNER))).status,503);
+ assert.equal(providerCalls.length,before);
 });
