@@ -23,11 +23,94 @@ const types={income:'Revenu',expense:'Dépense',saving:'Épargne'}, colors=['#b7
 const defaults={income:['Salaire','Aides','Remboursements','Autres revenus'],expense:['Logement','Courses','Transport','Abonnements','Santé','Loisirs','Restaurants','Shopping','Vacances','Charges communes','Autres dépenses'],saving:['Livret A','Livret Bleu','Livret Jeune','PEA','PEG','Épargne projets','Autre épargne']};
 function fresh(){return {app:APP,version:VERSION,transactions:[],rules:[],overrides:{},goals:[],tasks:[],events:[],limits:{},demo:false}}
 let state=fresh(), storageOK=true, toastTimer;
-try{let raw=localStorage.getItem(KEY);if(raw){let parsed=JSON.parse(raw);if(validBackup(parsed))state=parsed;else throw Error('Format non reconnu')}}catch(e){storageOK=false;console.error(e)}
+// The old plaintext storage is only read by the vault's verified one-time migration.
+const vault=typeof JoyVault==='undefined'?null:JoyVault.store(localStorage,fn=>navigator.locks?navigator.locks.request('joy-vault-write',fn):fn());
+let vaultActive=false,vaultBusy=false,vaultLocking=false,vaultLastActivity=Date.now(),vaultEpoch=0;
+const vaultIsOpen=()=>vaultActive&&vault?.isOpen()&&!vaultLocking;
+
 let page='budget', tab='month', month=currentMonth(), filter='all', search='', planDate=today(), taskFilter='all';
-function toast(message,error=false){let el=$('#toast');el.textContent=message;el.className='toast show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.className='toast',3400)}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(state));storageOK=true;return true}catch(e){storageOK=false;toast('Stockage indisponible. Exporte une sauvegarde maintenant.',true);return false}}
-function save(msg){let ok=persist();render();if(msg&&ok)toast(msg)}
+function toast(message,error=false){if(vault&&!vaultIsOpen())return;let el=$('#toast');if(!el)return;el.textContent=message;el.className='toast show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.className='toast',3400)}
+async function persist(){
+ if(!vaultIsOpen())return false;
+ try{await vault.write(state);storageOK=true;return true}
+ catch(e){storageOK=false;toast('Enregistrement chiffré impossible. Exporte une sauvegarde avant de fermer Joy.',true);return false}
+}
+async function save(msg){const result=persist();render();const ok=await result;if(msg&&ok)toast(msg);if(!ok&&vaultIsOpen())render();return ok}
+function vaultScreen(){
+ const exists=localStorage.getItem(JoyVault.KEY)!==null;
+ $('#vault-title').textContent=exists?'Déverrouiller Joy':'Créer mon coffre-fort';
+ $('#vault-intro').textContent=exists?'Tes données sont chiffrées sur cet appareil.':'Protège tes données locales avec une phrase secrète personnelle.';
+ $('#vault-confirm-group').hidden=exists;
+ $('#vault-confirm').required=!exists;
+ $('#vault-password').autocomplete=exists?'current-password':'new-password';
+ $('#vault-password').minLength=exists?1:16;
+ $('#vault-submit').textContent=exists?'Déverrouiller':'Créer le coffre-fort';
+ $('#vault-help').textContent=exists?'La phrase secrète reste sur cet appareil. Elle est nécessaire aussi pour restaurer une sauvegarde chiffrée.':'Choisis au moins 16 caractères, idéalement plusieurs mots aléatoires. Ne réutilise pas tes identifiants bancaires. Si tu oublies cette phrase, aucune réinitialisation ne permettra de récupérer les données.';
+}
+async function vaultOpen(e){
+ e.preventDefault();if(vaultBusy||vaultIsOpen())return;
+ const password=$('#vault-password'),confirm=$('#vault-confirm'),error=$('#vault-error'),submit=$('#vault-submit');
+ let secret=password.value,confirmation=confirm.value;password.value='';confirm.value='';
+ vaultBusy=true;submit.disabled=true;error.textContent='Vérification en cours…';
+ try{
+  if(!vault||!crypto.subtle||!window.isSecureContext||!navigator.locks?.request)throw Error('Navigateur incompatible avec le coffre chiffré.');
+  const exists=localStorage.getItem(JoyVault.KEY)!==null;
+  if(!exists&&secret!==confirmation)throw Error('Les deux phrases ne correspondent pas.');
+  const access=await fetch('/api/security-status',{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(10000)});
+  if(!access.ok||!(await access.json()).ok)throw Error('Session privée expirée. Actualise Joy pour te reconnecter.');
+  // All cryptographic failures are reported without displaying raw errors or secrets.
+  try{state=exists?await vault.unlock(secret,validBackup):await vault.initialize(secret,validBackup,fresh)}
+  catch(e){if(exists)throw Error('Phrase incorrecte, coffre altéré ou modifié dans un autre onglet. Aucune donnée n’a été effacée.');throw Error('Création impossible. Vérifie la phrase (16 caractères min.) et ferme les autres onglets Joy. Les données existantes sont conservées.');}
+  storageOK=true;vaultActive=true;vaultEpoch++;vaultLastActivity=Date.now();
+  $('#vault-screen').hidden=true;$('#joy-app').hidden=false;error.textContent='';
+  render();if(typeof bankInit==='function')bankInit();
+ }catch(e){error.textContent=e.message||'Impossible de déverrouiller Joy.';if(vault?.isOpen()&&!vaultActive)vault.close()}
+ finally{secret='';confirmation='';vaultBusy=false;submit.disabled=false}
+}
+async function vaultLock(logout=false){
+ if(!vaultIsOpen())return;
+ vaultLocking=true;vaultEpoch++;$('#joy-app').hidden=true;$('#vault-screen').hidden=false;
+ $('#vault-error').textContent='Verrouillage en cours…';
+ // Hide data immediately, then finish writes already queued before releasing the key.
+ try{await vault.write(state);storageOK=true}catch{storageOK=false}
+ await vault.flush();
+ let recovery=null;
+ if(!storageOK){try{recovery=await vault.backup(state)}catch{}}
+ vault.close();vaultActive=false;
+ state=fresh();bankRemote=[];bankMessage='';onSubmit=null;
+ $('#main').replaceChildren();$('#dialog').close();$('#dialog').replaceChildren();$('#toast').textContent='';
+ if(recovery){
+  $('#vault-title').textContent='Joy est verrouillée';
+  $('#vault-intro').textContent='Le dernier enregistrement n’a pas abouti. Télécharge cette sauvegarde chiffrée avant de recharger.';
+  $('#vault-form').hidden=true;$('#vault-recovery').hidden=false;
+  $('#vault-download-recovery').onclick=()=>download('joy-recuperation-'+today()+'.json',recovery,'application/json');
+  $('#vault-reload').onclick=()=>location.assign(logout?'/cdn-cgi/access/logout':'/');
+  $('#vault-error').textContent='';return;
+ }
+ if(!storageOK){
+  $('#vault-title').textContent='Joy est verrouillée';
+  $('#vault-intro').textContent='Le dernier enregistrement et la récupération ont échoué. Les données précédemment sauvegardées restent disponibles.';
+  $('#vault-form').hidden=true;$('#vault-recovery').hidden=false;$('#vault-download-recovery').hidden=true;
+  $('#vault-reload').onclick=()=>location.assign(logout?'/cdn-cgi/access/logout':'/');return;
+ }
+ // A fresh document releases captured state and queued callbacks as well as the key.
+ if(logout)location.assign('/cdn-cgi/access/logout');else location.reload();
+}
+function vaultStartup(){
+ if(!vault){$('#vault-title').textContent='Coffre indisponible';$('#vault-form').hidden=true;return;}
+ try{vaultScreen()}catch{$('#vault-error').textContent='Stockage du navigateur indisponible.';$('#vault-submit').disabled=true;return}
+ $('#vault-form').addEventListener('submit',vaultOpen);
+ const activity=()=>{if(vaultIsOpen())vaultLastActivity=Date.now()};
+ for(const event of ['pointerdown','keydown','touchstart'])document.addEventListener(event,activity,{passive:true});
+ const idle=()=>{if(vaultIsOpen()&&Date.now()-vaultLastActivity>=10*60000)vaultLock()};
+ setInterval(idle,15000);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')idle()});
+ window.addEventListener('pagehide',()=>{if(vaultActive)$('#joy-app').hidden=true});
+ window.addEventListener('pageshow',e=>{if(e.persisted&&vaultActive)vaultLock()});
+ window.addEventListener('beforeunload',e=>{if(vault?.pending()||vaultIsOpen()&&!storageOK){e.preventDefault();e.returnValue=''}});
+ window.addEventListener('storage',e=>{if(vaultIsOpen()&&[JoyVault.KEY,JoyVault.LEGACY,null].includes(e.key))vaultLock()});
+}
+
 function validBackup(s){
  const txt=(v,n=300)=>typeof v==='string'&&v.length<=n, id=v=>txt(v,150)&&v.length>0, m=v=>txt(v,7)&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v), date=v=>txt(v,10)&&/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v)&&Number(v.slice(8))<=daysIn(v.slice(0,7)), amt=v=>Number.isSafeInteger(v)&&v>=0&&v<=1000000000000, type=v=>Object.hasOwn(types,v);
  const base=t=>t&&id(t.id)&&txt(t.title,120)&&type(t.type)&&amt(t.amount)&&t.amount>0&&txt(t.category,120)&&txt(t.note??'',500)&&txt(t.goalId??'',150);
@@ -138,14 +221,14 @@ const mins=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
 function plannerPage(){const events=state.events.filter(e=>e.date===planDate).sort((a,b)=>a.start.localeCompare(b.start));let hourStart=Math.min(6,...events.map(e=>Math.floor(mins(e.start)/60))),hourEnd=Math.max(23,...events.map(e=>Math.ceil(mins(e.end)/60)));let n=hourEnd-hourStart, hours=Array.from({length:n},(_,i)=>String(hourStart+i).padStart(2,'0')+':00');let tools='<div class="month-picker"><button class="icon-btn" data-action="day-prev" aria-label="Jour précédent">‹</button><input type="date" id="plan-date" aria-label="Date du planning" value="'+h(planDate)+'" style="border:0;background:white;max-width:122px"><button class="icon-btn" data-action="day-next" aria-label="Jour suivant">›</button></div>'+button('+ Bloc','add-event','');
  return header('Mon planning',fullDate(planDate),tools)+'<section class="card"><div class="card-head"><h2>Ma journée</h2><small>'+events.length+' bloc'+(events.length===1?'':'s')+'</small></div><div class="planner"><div class="hours">'+hours.map(t=>'<div>'+t+'</div>').join('')+'</div><div class="hour-lines">'+hours.map(()=>'<div class="hour-line"></div>').join('')+'<div class="event-area">'+events.map(e=>{let top=(mins(e.start)-hourStart*60)*.8, height=(mins(e.end)-mins(e.start))*.8;return '<button class="event-block" style="top:'+top+'px;height:'+Math.max(24,height-3)+'px" data-action="edit-event" data-id="'+h(e.id)+'" title="'+h(e.title+' · '+e.start+'–'+e.end)+'"><strong>'+h(e.title)+'</strong>'+h(e.start+' – '+e.end+' · '+e.category)+'</button>'}).join('')+'</div></div></div></section>';
 }
-function settingsPage(){return header('Mes réglages','Tes données t’appartiennent.',(typeof bankInit==='function'?button('Me déconnecter','bank-lock','secondary'):''))+'<div class="settings-grid"><section class="card"><h2>Sauvegarde complète</h2><p>Exporte tes opérations, récurrences, objectifs, tâches et planning dans un fichier JSON. Conserve-le dans un endroit privé.</p>'+button('Exporter une sauvegarde','export','')+'</section><section class="card"><h2>Restaurer une sauvegarde</h2><p>Importe un fichier JSON exporté depuis Joy. Le contenu actuel sera remplacé après confirmation.</p>'+button('Importer une sauvegarde','import','secondary')+'</section><section class="card"><h2>Exporter le budget</h2><p>Ouvre tes opérations du mois sélectionné dans un tableur. Les montants sont en euros, avec leur statut réel ou prévu.</p>'+button('Exporter CSV','export-csv','secondary')+'</section><section class="card"><h2>Installation</h2><p>Sur iPhone : ouvre le site dans Safari, touche Partager puis Sur l’écran d’accueil. Sur ordinateur : utilise l’option d’installation de ton navigateur, si disponible.</p><small>Les données budgétaires restent dans ce navigateur. '+(typeof bankInit==='function'?'La connexion bancaire utilise ton espace privé.':'La connexion bancaire est en cours de validation dans un espace privé distinct.')+' Les sauvegardes JSON contiennent des données personnelles non chiffrées : garde-les en lieu sûr.</small></section><section class="card"><h2>Mes repas et courses</h2><p>Chef, ton espace indépendant pour les recettes, les courses et les repas de la semaine.</p><a class="btn secondary" href="https://mgibouin.github.io/mon-organisation-/chef/" target="_blank" rel="noopener noreferrer">Ouvrir Chef →</a></section><section class="card"><h2>Réinitialiser</h2><p>Supprime toutes les informations locales. Exporte d’abord une sauvegarde si tu veux les conserver.</p>'+button('Tout effacer','reset','danger')+'</section></div>'}
-function render(){navRender();let content=page==='budget'?budgetPage():page==='savings'?savingsPage():page==='tasks'?tasksPage():page==='planner'?plannerPage():settingsPage();$('#main').innerHTML=(!storageOK?'<div class="notice">Le stockage local est indisponible. Exporte tes données avant de fermer l’application.</div>':'')+content;}
-function dialog(title,content,submit='Enregistrer',deleteAction='',deleteId=''){let d=$('#dialog');if(d.open)d.close();d.innerHTML='<form id="dialog-form"><div class="dialog-head"><h2>'+h(title)+'</h2><button type="button" class="icon-btn" data-action="close" aria-label="Fermer">×</button></div><div class="dialog-content">'+content+'<div class="form-error" id="form-error" role="alert"></div></div><div class="dialog-footer">'+(deleteAction?'<button type="button" class="btn secondary delete" data-action="'+deleteAction+'" data-id="'+h(deleteId)+'">Supprimer</button>':'')+'<button type="button" class="btn secondary" data-action="close">Annuler</button><button class="btn" type="submit">'+h(submit)+'</button></div></form>';d.showModal()}
+function settingsPage(){return header('Mes réglages','Tes données t’appartiennent.',(typeof bankInit==='function'?button('Me déconnecter','bank-lock','secondary'):''))+'<div class="settings-grid"><section class="card"><h2>Sauvegarde complète</h2><p>Exporte une sauvegarde JSON chiffrée avec ta phrase secrète. Conserve-la dans un endroit privé.</p>'+button('Exporter une sauvegarde','export','')+'</section><section class="card"><h2>Restaurer une sauvegarde</h2><p>Importe un fichier JSON de Joy, chiffré ou ancien format. Le contenu actuel sera remplacé après confirmation.</p>'+button('Importer une sauvegarde','import','secondary')+'</section><section class="card"><h2>Exporter le budget</h2><p>Ouvre tes opérations du mois sélectionné dans un tableur. Les montants sont en euros, avec leur statut réel ou prévu.</p>'+button('Exporter CSV (non chiffré)','export-csv','secondary')+'</section><section class="card"><h2>Installation</h2><p>Sur iPhone : ouvre le site dans Safari, touche Partager puis Sur l’écran d’accueil. Sur ordinateur : utilise l’option d’installation de ton navigateur, si disponible.</p><small>Les données budgétaires restent dans ce navigateur. '+(typeof bankInit==='function'?'La connexion bancaire utilise ton espace privé.':'La connexion bancaire est en cours de validation dans un espace privé distinct.')+' Le coffre chiffre les données locales et les nouvelles sauvegardes JSON. Les exports CSV restent en clair.</small></section><section class="card"><h2>Mes repas et courses</h2><p>Chef, ton espace indépendant pour les recettes, les courses et les repas de la semaine.</p><a class="btn secondary" href="https://mgibouin.github.io/mon-organisation-/chef/" target="_blank" rel="noopener noreferrer">Ouvrir Chef →</a></section><section class="card"><h2>Réinitialiser</h2><p>Supprime toutes les informations locales. Exporte d’abord une sauvegarde si tu veux les conserver.</p>'+button('Tout effacer','reset','danger')+'</section></div>'}
+function render(){if(vault&&!vaultIsOpen())return;navRender();let content=page==='budget'?budgetPage():page==='savings'?savingsPage():page==='tasks'?tasksPage():page==='planner'?plannerPage():settingsPage();$('#main').innerHTML=(!storageOK?'<div class="notice">Le stockage local est indisponible. Exporte tes données avant de fermer l’application.</div>':'')+content;}
+function dialog(title,content,submit='Enregistrer',deleteAction='',deleteId=''){if(vault&&!vaultIsOpen())return;let d=$('#dialog');if(d.open)d.close();d.innerHTML='<form id="dialog-form"><div class="dialog-head"><h2>'+h(title)+'</h2><button type="button" class="icon-btn" data-action="close" aria-label="Fermer">×</button></div><div class="dialog-content">'+content+'<div class="form-error" id="form-error" role="alert"></div></div><div class="dialog-footer">'+(deleteAction?'<button type="button" class="btn secondary delete" data-action="'+deleteAction+'" data-id="'+h(deleteId)+'">Supprimer</button>':'')+'<button type="button" class="btn secondary" data-action="close">Annuler</button><button class="btn" type="submit">'+h(submit)+'</button></div></form>';d.showModal()}
 function field(label,name,type,value='',extra=''){return '<div class="field"><label for="f-'+name+'">'+h(label)+'</label><input id="f-'+name+'" name="'+name+'" type="'+type+'" value="'+h(value)+'" '+extra+'></div>'}
 function select(label,name,options,selected){return '<div class="field"><label for="f-'+name+'">'+h(label)+'</label><select id="f-'+name+'" name="'+name+'">'+options.map(([v,l])=>'<option value="'+h(v)+'" '+(selected===v?'selected':'')+'>'+h(l)+'</option>').join('')+'</select></div>'}
 function categoryOptions(type){return categoryEntries(type).map(c=>c.name)}
 let onSubmit=null;
-const err=msg=>{$('#form-error').textContent=msg;return false};
+const err=msg=>{const el=$('#form-error');if(el)el.textContent=msg;return false};
 function chooseCategory(type){let list=$('#categories');if(list)list.innerHTML=categoryOptions(type).map(v=>'<option value="'+h(v)+'"></option>').join('');let goal=$('#goal-field');if(goal)goal.hidden=type!=='saving'}
 function openTransaction(row=null,opts={}){
  let type=opts.type||row?.type||'expense', date=row?.date|| (month===currentMonth()?today():month+'-01'), goalId=opts.goalId||row?.goalId||'';
@@ -198,8 +281,12 @@ function sample(){if(state.transactions.length||state.rules.length||state.goals.
  save('Exemple fictif chargé');
 }
 function download(name,content,type){let blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
-function exportBackup(){download('joy-'+today()+'.json',JSON.stringify(state,null,2),'application/json');toast('Sauvegarde préparée')}
-function exportCSV(){let csvCell=v=>{let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};let rows=getRows(month);let content='\uFEFF'+[['Date','Libellé','Type','Catégorie','Montant EUR','Statut','Récurrent','Note'],...rows.map(r=>[r.date,r.title,types[r.type],r.category,(r.amount/100).toFixed(2).replace('.',','),r.status==='done'?'Réalisé':'Prévu',r.recurring?'Oui':'Non',r.note])].map(r=>r.map(csvCell).join(';')).join('\r\n');download('budget-'+month+'.csv',content,'text/csv;charset=utf-8');toast('Export préparé')}
+async function exportBackup(){
+ if(!vaultIsOpen())return;
+ try{const epoch=vaultEpoch,raw=await vault.backup(state);if(vaultIsOpen()&&epoch===vaultEpoch){download('joy-coffre-'+today()+'.json',raw,'application/json');toast('Sauvegarde chiffrée préparée')}}
+ catch{toast('Sauvegarde chiffrée impossible.',true)}
+}
+function exportCSV(){if(!vaultIsOpen())return;if(!window.confirm('Le CSV contient tes données en clair. Il ne sera pas chiffré. Continuer ?'))return;let csvCell=v=>{let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};let rows=getRows(month);let content='\uFEFF'+[['Date','Libellé','Type','Catégorie','Montant EUR','Statut','Récurrent','Note'],...rows.map(r=>[r.date,r.title,types[r.type],r.category,(r.amount/100).toFixed(2).replace('.',','),r.status==='done'?'Réalisé':'Prévu',r.recurring?'Oui':'Non',r.note])].map(r=>r.map(csvCell).join(';')).join('\r\n');download('budget-'+month+'.csv',content,'text/csv;charset=utf-8');toast('Export préparé')}
 /* Catégories personnalisées et épargne — aucune donnée bancaire requise. */
 function safeCategoryName(n){return typeof n==='string'&&n===n.trim()&&n.length>0&&n.length<=120&&!['__proto__','constructor','prototype'].includes(n)}
 function validColor(c){return typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)}
@@ -267,7 +354,9 @@ function openBalance(g){
 
 document.addEventListener('click',e=>{
  let b=e.target.closest('[data-action]');if(!b)return;e.preventDefault();let a=b.dataset.action,id=b.dataset.id,row=id?getRows(month).find(r=>r.id===id):null;
+ if(!vaultIsOpen())return;
  switch(a){
+ case 'vault-lock':vaultLock();break;
  case 'nav':page=b.dataset.page;render();window.scrollTo(0,0);break;
  case 'prev':month=monthShift(month,-1);render();break;
  case 'next':month=monthShift(month,1);render();break;
@@ -311,11 +400,27 @@ document.addEventListener('click',e=>{
  case 'clear-demo':confirmAction('Repartir à zéro ?','La démonstration et toutes les données saisies depuis seront supprimées.',()=>{state=fresh();save('Carnet prêt à être personnalisé')});break;
  }
 });
-document.addEventListener('submit',e=>{if(e.target.id==='dialog-form'){e.preventDefault();if(e.target.reportValidity()&&onSubmit)onSubmit(new FormData(e.target))}});
-document.addEventListener('change',e=>{let t=e.target;if(t.id==='f-type'){chooseCategory(t.value);const category=$('#f-category');if(category)category.value=''}if(t.dataset.task){state.tasks=state.tasks.map(x=>x.id===t.dataset.task?{...x,done:t.checked}:x);save()}if(t.id==='plan-date'&&t.value){planDate=t.value;render()}});
-document.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;let pos=e.target.selectionStart;render();let input=$('#search');input.focus();input.setSelectionRange(pos,pos)}});
-$('#restore').addEventListener('change',async e=>{let file=e.target.files[0];e.target.value='';if(!file)return;try{if(file.size>20*1024*1024)throw Error('Fichier trop volumineux');let parsed=JSON.parse(await file.text());if(!validBackup(parsed))throw Error('Fichier non reconnu ou invalide');confirmAction('Restaurer cette sauvegarde ?','Les données actuelles seront remplacées par le contenu du fichier.',()=>{state=parsed;save('Sauvegarde restaurée')})}catch(err){toast(err.message||'Impossible de lire la sauvegarde',true)}});
-window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){try{let parsed=JSON.parse(e.newValue);if(validBackup(parsed)){state=parsed;render()}}catch{}}});
-// No service worker: private pages must pass the server authentication on each navigation.
-render();
-if(typeof bankInit==='function')bankInit();
+document.addEventListener('submit',e=>{if(e.target.id==='dialog-form'){e.preventDefault();if(!vaultIsOpen())return;if(e.target.reportValidity()&&onSubmit)onSubmit(new FormData(e.target))}});
+document.addEventListener('change',e=>{if(!vaultIsOpen())return;let t=e.target;if(t.id==='f-type'){chooseCategory(t.value);const category=$('#f-category');if(category)category.value=''}if(t.dataset.task){state.tasks=state.tasks.map(x=>x.id===t.dataset.task?{...x,done:t.checked}:x);save()}if(t.id==='plan-date'&&t.value){planDate=t.value;render()}});
+document.addEventListener('input',e=>{if(!vaultIsOpen())return;if(e.target.id==='search'){search=e.target.value;let pos=e.target.selectionStart;render();let input=$('#search');input.focus();input.setSelectionRange(pos,pos)}});
+$('#restore').addEventListener('change',async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file||!vaultIsOpen())return;
+ const epoch=vaultEpoch;
+ try{
+  if(file.size>28*1024*1024)throw Error('Fichier trop volumineux');
+  const raw=await file.text();if(!vaultIsOpen()||epoch!==vaultEpoch)return;
+  const parsed=JSON.parse(raw);
+  const restore=value=>{if(!validBackup(value))return toast('Sauvegarde invalide.',true);confirmAction('Restaurer cette sauvegarde ?','Les données actuelles seront remplacées puis chiffrées dans ce coffre.',()=>{state=value;save('Sauvegarde restaurée')})};
+  if(JoyVault.isEnvelope(parsed)){
+   dialog('Ouvrir la sauvegarde chiffrée','<p class="hint">Saisis la phrase secrète utilisée lors de son export.</p>'+field('Phrase secrète de la sauvegarde','backup-secret','password','','required maxlength="256" autocomplete="off"'),'Ouvrir');
+   onSubmit=async fd=>{
+    const secret=String(fd.get('backup-secret')||'');$('#f-backup-secret').value='';const submit=$('#dialog-form button[type=submit]');submit.disabled=true;
+    try{const decoded=await JoyVault.decryptBackup(raw,secret);if(vaultIsOpen()&&epoch===vaultEpoch)restore(decoded)}
+    catch{if(vaultIsOpen()&&epoch===vaultEpoch)err('Phrase incorrecte ou sauvegarde altérée.')}
+    finally{submit.disabled=false}
+   };
+  }else restore(parsed);
+ }catch{toast('Fichier non reconnu ou invalide.',true)}
+});
+// No plaintext fallback, even when Web Crypto or storage fails.
+vaultStartup();
