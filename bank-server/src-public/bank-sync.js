@@ -115,6 +115,13 @@ async function bankManage(){
   }catch(e){bankMessage=e.message;toast(e.message,true)}
   finally{bankBusy=false;render()}
 }
+function consentUrl(raw){
+  if(typeof raw!=='string')return null;
+  try{
+    const url=new URL(raw);
+    return ['https://auth.enablebanking.com','https://enablebanking.com','https://tilisy.enablebanking.com'].includes(url.origin)&&!url.username&&!url.password?url:null;
+  }catch{return null;}
+}
 async function bankConnect(){
   if(bankBusy)return;bankBusy=true;
   try{
@@ -124,7 +131,7 @@ async function bankConnect(){
     dialog('Choisir ta banque',select('Banque','bank',ordered.map(x=>[x.name,x.name]),ordered[0].name)+'<p class="hint">Tu seras redirigée vers Enable Banking puis vers ta banque pour autoriser la lecture de tes comptes. Aucun virement ne sera possible.</p>','Autoriser');
     onSubmit=async fd=>{
       if(bankBusy)return;bankBusy=true;
-      try{const data=await bankRequest('/connect',{bank:fd.get('bank')});const url=new URL(data.url);if(url.protocol!=='https:'||!['auth.enablebanking.com','enablebanking.com'].includes(url.hostname))throw Error('Lien d’autorisation non reconnu.');window.location.assign(url.href)}catch(e){err(e.message);bankBusy=false}
+      try{const data=await bankRequest('/connect',{bank:fd.get('bank')});const url=consentUrl(data.url);if(!url)throw Error('Lien d’autorisation non reconnu.');window.location.assign(url.href)}catch(e){err(e.message);bankBusy=false}
     };
   }catch(e){toast(e.message,true)}
   finally{bankBusy=false}
