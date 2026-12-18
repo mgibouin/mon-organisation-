@@ -150,6 +150,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .savings-import-preview>div{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
 .savings-import-preview small{display:block;margin-top:3px}
 .savings-import-preview strong:last-child{white-space:nowrap;flex:none}
+.saving-report{border-top:1px solid var(--line);margin-top:10px;padding-top:9px;display:grid;gap:4px}.saving-report small{display:block;font-size:12px;line-height:1.45}.saving-report summary{cursor:pointer;font-size:12px;color:var(--pink-dark);font-weight:600}.saving-report details small{padding-left:12px;margin-top:3px}
 </style>
 </head>
 <body>
@@ -198,7 +199,7 @@ function validBackup(s){
  const tx=t=>base(t)&&date(t.date)&&['planned','done'].includes(t.status);
  const rule=r=>base(r)&&id(r.group)&&m(r.start)&&(!r.end||m(r.end)&&r.end>=r.start)&&Number.isInteger(r.day)&&r.day>=1&&r.day<=31;
  const arr=(x,f)=>Array.isArray(x)&&x.length<100000&&x.every(f), time=t=>txt(t,5)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
- return !!(s&&(!s.bank||(typeof validateBankBackup==='function'&&validateBankBackup(s.bank)))&&(!s.categories||arr(s.categories,c=>c&&type(c.type)&&safeCategoryName(c.name)&&validColor(c.color)))&&(!s.pegYears||typeof s.pegYears==='object'&&!Array.isArray(s.pegYears)&&Object.entries(s.pegYears).every(([y,c])=>/^\d{4}$/.test(y)&&validPegConfig(c)))&&s.app===APP&&s.version===VERSION&&arr(s.transactions,tx)&&arr(s.rules,rule)&&s.overrides&&typeof s.overrides==='object'&&!Array.isArray(s.overrides)&&Object.keys(s.overrides).length<100000&&Object.entries(s.overrides).every(([k,v])=>txt(k,160)&&/\|\d{4}-\d{2}$/.test(k)&&(v===null||tx(v)))&&arr(s.goals,g=>g&&id(g.id)&&txt(g.title,120)&&amt(g.target)&&amt(g.initial)&&(!g.snapshot||(amt(g.snapshot.amount)&&date(g.snapshot.date)))&&(!g.group||SAVING_GROUPS.some(x=>x.id===g.group)))&&arr(s.tasks,t=>t&&id(t.id)&&txt(t.title,120)&&txt(t.category,120)&&(!t.due||date(t.due))&&typeof t.done==='boolean')&&arr(s.events,e=>e&&id(e.id)&&txt(e.title,120)&&txt(e.category,120)&&date(e.date)&&time(e.start)&&time(e.end)&&e.end>e.start)&&s.limits&&typeof s.limits==='object'&&!Array.isArray(s.limits)&&Object.entries(s.limits).every(([k,v])=>txt(k,120)&&amt(v))&&typeof s.demo==='boolean')
+ return !!(s&&(!s.bank||(typeof validateBankBackup==='function'&&validateBankBackup(s.bank)))&&(!s.categories||arr(s.categories,c=>c&&type(c.type)&&safeCategoryName(c.name)&&validColor(c.color)))&&(!s.pegYears||typeof s.pegYears==='object'&&!Array.isArray(s.pegYears)&&Object.entries(s.pegYears).every(([y,c])=>/^\d{4}$/.test(y)&&validPegConfig(c)))&&s.app===APP&&s.version===VERSION&&arr(s.transactions,tx)&&arr(s.rules,rule)&&s.overrides&&typeof s.overrides==='object'&&!Array.isArray(s.overrides)&&Object.keys(s.overrides).length<100000&&Object.entries(s.overrides).every(([k,v])=>txt(k,160)&&/\|\d{4}-\d{2}$/.test(k)&&(v===null||tx(v)))&&arr(s.goals,g=>g&&id(g.id)&&txt(g.title,120)&&amt(g.target)&&amt(g.initial)&&(!g.snapshot||(amt(g.snapshot.amount)&&date(g.snapshot.date)))&&(!g.report||(date(g.report.date)&&(!Object.hasOwn(g.report,'employerMatch')||amt(g.report.employerMatch))&&(!Object.hasOwn(g.report,'activation')||amt(g.report.activation))&&(!g.report.purchases||(Array.isArray(g.report.purchases)&&g.report.purchases.length<=1000&&g.report.purchases.every(p=>p&&date(p.date)&&p.date<=g.report.date&&amt(p.amount))))))&&(!g.group||SAVING_GROUPS.some(x=>x.id===g.group)))&&arr(s.tasks,t=>t&&id(t.id)&&txt(t.title,120)&&txt(t.category,120)&&(!t.due||date(t.due))&&typeof t.done==='boolean')&&arr(s.events,e=>e&&id(e.id)&&txt(e.title,120)&&txt(e.category,120)&&date(e.date)&&time(e.start)&&time(e.end)&&e.end>e.start)&&s.limits&&typeof s.limits==='object'&&!Array.isArray(s.limits)&&Object.entries(s.limits).every(([k,v])=>txt(k,120)&&amt(v))&&typeof s.demo==='boolean')
 }
 function getRows(m){
  const manual=state.transactions.filter(t=>monthOf(t.date)===m).map(t=>({...t,recurring:false}));
@@ -284,13 +285,13 @@ function savingsPage(){
    const balance=goalBalance(g.id),target=g.target,actual=g.snapshot&&monthOf(g.snapshot.date)<=month;
    return '<div class="saving-account"><div class="account-heading"><h3>'+h(g.title)+'</h3><button class="text-btn" data-action="edit-goal" data-id="'+h(g.id)+'" aria-label="Modifier '+h(g.title)+'">Modifier</button></div><div class="account-balance">'+money(balance)+'</div>'
    +'<small class="source-label">'+(actual?'Solde saisi · '+h(dateName(g.snapshot.date)):goalGroup(g)==='la-poste'?'Solde estimé, abondement net inclus':'Solde calculé · virements réalisés')+'</small>'+(target?'<small>Objectif : '+money(target)+'</small><div class="progress-track"><div style="width:'+Math.min(100,balance/target*100)+'%"></div></div><small>'+Math.round(balance/target*100)+' % · '+(balance>=target?'Objectif atteint':money(target-balance)+' restant')+'</small>':'<small>Solde suivi, sans objectif fixé</small>')
-   +'<div class="account-actions">'+button('Actualiser','update-balance','secondary small','data-id="'+h(g.id)+'"')+button('+ Virement','goal-transfer','secondary small','data-id="'+h(g.id)+'"')+'</div></div>';
+   +savingReportHTML(g)+'<div class="account-actions">'+button('Actualiser','update-balance','secondary small','data-id="'+h(g.id)+'"')+button('+ Virement','goal-transfer','secondary small','data-id="'+h(g.id)+'"')+'</div></div>';
   }).join('');
   return '<section class="card saving-group"><div class="group-heading"><span class="group-icon">'+icon(group.icon)+'</span><div><h2>'+h(group.label)+'</h2><small>'+h(group.description)+'</small></div></div><div class="group-total-label">Solde suivi</div><div class="group-total">'+money(sum)+'</div>'+cards+(!accounts.length?'<p class="group-empty">Ajoute un compte ou un placement pour suivre ton épargne ici.</p>':'')+button('+ Ajouter un compte','add-goal','secondary small account-add','data-group="'+h(group.id)+'"')+'</section>';
  }).join('');
  const unassigned=rows.filter(r=>r.type==='saving'&&(!r.goalId||!state.goals.some(g=>g.id===r.goalId))).reduce((sum,r)=>sum+r.amount,0);
  return header('Mon épargne','',monthPicker()+button('+ Compte','add-goal',''))
-  +'<div class="kpis"><div class="card kpi"><div class="kpi-top"><span class="indicator">◇</span>Prévu ce mois-ci</div><div class="amount">'+money(a.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">✓</span>Épargné ce mois-ci</div><div class="amount">'+money(b.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">↑</span>Total suivi</div><div class="amount">'+money(total)+'</div></div></div><section class="card savings-import"><div><h3>Importer mes comptes</h3><p>Ajoute ou actualise plusieurs soldes sans remplacer ton budget.</p></div>'+button('Importer','import-savings','secondary small')+'</section><div class="saving-groups">'+groups+'</div>'
+  +'<div class="kpis"><div class="card kpi"><div class="kpi-top"><span class="indicator">◇</span>Prévu ce mois-ci</div><div class="amount">'+money(a.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">✓</span>Épargné ce mois-ci</div><div class="amount">'+money(b.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">↑</span>Total suivi</div><div class="amount">'+money(total)+'</div></div></div><section class="card savings-import"><div><h3>Importer mes comptes</h3><p>Ajoute des soldes et des virements mensuels sans remplacer ton budget.</p></div>'+button('Importer','import-savings','secondary small')+'</section><div class="saving-groups">'+groups+'</div>'
   +(unassigned?'<div class="notice savings-note"><span>'+money(unassigned)+' de virements ce mois-ci ne sont associés à aucun compte. Pour les catégoriser, modifie ces opérations dans le budget et sélectionne le compte associé.</span>'+button('Voir le budget','nav','secondary small','data-page="budget"')+'</div>':'')
   +pegPanel()+(typeof bankBalancesCard==='function'?bankBalancesCard():'')
   +'<p class="hint savings-note">Les soldes saisis sont affichés à la date du relevé, sans ajouter les versements ou l’abondement une seconde fois. Sans relevé, le solde est estimé à partir du départ et des virements réalisés (abondement estimé pour le PEG). Les intérêts et variations de marché ne sont pas calculés. Les soldes bancaires synchronisés restent séparés du total manuel.</p>';
@@ -416,7 +417,7 @@ function pegBreakdown(until=month){
 function pegPanel(){
  let y=month.slice(0,4),c=pegConfig(y),v=pegBreakdown(month).years[y]||{personal:0,gross:0,net:0},total=c.prior+v.personal, gross=pegGross(c,total), next=c.tiers.find(t=>t.upTo>total);
  // Prior deposits are recorded outside Joy, to consume the correct annual bracket. Only Joy deposits are added to projected goal balances.
- return '<section class="card peg-panel"><div class="card-head"><div><h2>Mon abondement PEG · '+h(y)+'</h2><p>Estimation par paliers annuels · grille 2026 à confirmer pour chaque année</p></div>'+button('Paramétrer','peg-config','secondary small')+'</div><div class="peg-stats"><div><small>Versements personnels (année)</small><strong>'+money(total)+'</strong></div><div><small>Abondement brut estimé</small><strong>'+money(gross)+'</strong></div><div><small>Abondement net estimé</small><strong class="positive">+'+money(Math.round(gross*c.net/100))+'</strong></div></div><div class="peg-tiers">'+c.tiers.map((t,i)=>{const low=i?c.tiers[i-1].upTo:0;return '<div><span>'+money(low)+' – '+money(t.upTo)+'</span><strong>'+t.rate+' %</strong><div class="progress-track"><div style="width:'+Math.min(100,Math.max(0,(total-low)/(t.upTo-low)*100))+'%"></div></div></div>'}).join('')+'</div><p class="hint">'+(gross>=c.cap?'Plafond annuel atteint.':next?'Prochain palier : encore '+money(next.upTo-total)+' de versements personnels.':'Dernier palier atteint.')+' Plafond brut : '+money(c.cap)+'. Net estimé à '+c.net+' % du brut. Les chiffres réels peuvent différer ; vérifie ton relevé.</p></section>';
+ return '<section class="card peg-panel"><div class="card-head"><div><h2>Mon abondement PEG · '+h(y)+'</h2><p>Calcul indicatif à partir des versements saisis dans Joy et hors Joy · grille à confirmer pour chaque année</p></div>'+button('Paramétrer','peg-config','secondary small')+'</div><div class="peg-stats"><div><small>Versements personnels (année)</small><strong>'+money(total)+'</strong></div><div><small>Abondement brut estimé</small><strong>'+money(gross)+'</strong></div><div><small>Abondement net estimé</small><strong class="positive">+'+money(Math.round(gross*c.net/100))+'</strong></div></div><div class="peg-tiers">'+c.tiers.map((t,i)=>{const low=i?c.tiers[i-1].upTo:0;return '<div><span>'+money(low)+' – '+money(t.upTo)+'</span><strong>'+t.rate+' %</strong><div class="progress-track"><div style="width:'+Math.min(100,Math.max(0,(total-low)/(t.upTo-low)*100))+'%"></div></div></div>'}).join('')+'</div><p class="hint">'+(gross>=c.cap?'Plafond annuel atteint.':next?'Prochain palier : encore '+money(next.upTo-total)+' de versements personnels.':'Dernier palier atteint.')+' Plafond brut : '+money(c.cap)+'. Net estimé à '+c.net+' % du brut. Les chiffres réels peuvent différer ; vérifie ton relevé.</p></section>';
 }
 function openPegConfig(){
  const y=month.slice(0,4),c=pegConfig(y);
@@ -426,45 +427,88 @@ function openPegConfig(){
 
 /* Narrow local-only import, separate from restoring an entire backup. */
 function savingsImportKey(group,title){return group+'|'+title.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ')}
-function savingsImportPlan(raw,goals=state.goals,now=today()){
+function importAccountKind(group,title){
+ const n=savingsImportKey(group,title).split('|')[1];
+ if(group==='trade-republic'&&/\bpea\b/.test(n)&&!/\bpme\b/.test(n))return 'PEA';
+ if(group==='la-poste'&&/\bpeg\b/.test(n))return 'PEG';
+ return '';
+}
+function savingReportHTML(g,until=month){
+ const r=g.report;if(!r||monthOf(r.date)>until)return '';
+ const rows=[];
+ if(Object.hasOwn(r,'employerMatch'))rows.push('<small>Abondement obtenu (inclus dans le solde) : <strong>'+money(r.employerMatch)+'</strong></small>');
+ if(Object.hasOwn(r,'activation'))rows.push('<small>Activation : <strong>'+money(r.activation)+'</strong></small>');
+ if(r.purchases?.length)rows.push('<small>Achats ETF : <strong>'+money(r.purchases.reduce((a,p)=>a+p.amount,0))+'</strong></small><details><summary>Détail des achats</summary>'+r.purchases.map(p=>'<small>'+h(dateName(p.date))+' · '+money(p.amount)+'</small>').join('')+'</details>');
+ return rows.length?'<div class="saving-report"><small class="source-label">Relevé du '+h(dateName(r.date))+'</small>'+rows.join('')+'</div>':'';
+}
+function savingsImportPlan(raw,goals=state.goals,now=today(),rules=state.rules){
  const parsed=JSON.parse(raw);
  if(!parsed||parsed.format!=='joy-savings-v1'||!Array.isArray(parsed.accounts)||!parsed.accounts.length||parsed.accounts.length>100)throw Error('Le code doit contenir entre 1 et 100 comptes au format Joy.');
  const validDate=d=>typeof d==='string'&&/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(d)&&Number(d.slice(8))<=daysIn(d.slice(0,7))&&d>='1900-01-01'&&d<=now;
  const amount=v=>{if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>10000000000||Math.abs(v*100-Math.round(v*100))>0.0001)throw Error('Les montants doivent être des nombres en euros, positifs ou nuls, avec deux décimales au maximum.');return cents(v)};
- const seen=new Set(),changes=[];
+ const seen=new Set(),changes=[],claimedRules=new Set();
  for(const a of parsed.accounts){
   if(!a||typeof a.title!=='string'||!a.title.trim()||a.title.trim().length>120||!SAVING_GROUPS.some(g=>g.id===a.group)||!validDate(a.date))throw Error('Vérifie le nom, la catégorie et la date du relevé de chaque compte.');
-  const title=a.title.trim(),key=savingsImportKey(a.group,title);
-  if(seen.has(key))throw Error('Compte en double dans l’import : '+title);
-  seen.add(key);
-  const found=goals.filter(g=>savingsImportKey(goalGroup(g),g.title)===key);
-  if(found.length>1)throw Error('Plusieurs comptes portent ce nom dans Joy : '+title+'. Renomme-les avant l’import.');
+  const title=a.title.trim(),key=savingsImportKey(a.group,title),kind=importAccountKind(a.group,title),dedupe=kind?a.group+'|'+kind:key;
+  if(seen.has(dedupe))throw Error('Compte en double dans l’import : '+title);
+  seen.add(dedupe);
+  const found=goals.filter(g=>savingsImportKey(goalGroup(g),g.title)===key||(kind&&goalGroup(g)===a.group&&importAccountKind(a.group,g.title)===kind));
+  if(found.length>1)throw Error('Plusieurs comptes correspondants dans Joy : '+title+'. Renomme-les avant l’import.');
   const old=found[0],balance=amount(a.balance),target=Object.hasOwn(a,'target')?amount(a.target):old?.target??0;
   if(old?.snapshot?.date>a.date)throw Error('Le compte « '+title+' » a déjà un relevé plus récent. Vérifie la date.');
   const after={...old,id:old?.id||uid(),title:old?.title||title,group:a.group,initial:old?.initial??0,target,snapshot:{amount:balance,date:a.date}};
-  changes.push({old,after});
+  if(a.report!==undefined){
+   if(!a.report||typeof a.report!=='object'||Array.isArray(a.report))throw Error('Détails du relevé invalides.');
+   const r={date:a.date};
+   if(Object.hasOwn(a.report,'employerMatch'))r.employerMatch=amount(a.report.employerMatch);
+   if(Object.hasOwn(a.report,'activation'))r.activation=amount(a.report.activation);
+   if(Object.hasOwn(a.report,'purchases')){
+    if(!Array.isArray(a.report.purchases)||a.report.purchases.length>1000||!a.report.purchases.every(p=>p&&validDate(p.date)&&p.date<=a.date))throw Error('Vérifie les dates des achats.');
+    r.purchases=a.report.purchases.map(p=>({date:p.date,amount:amount(p.amount)})).sort((x,y)=>x.date.localeCompare(y.date));
+   }
+   if(old?.report?.date>a.date)throw Error('Des détails plus récents existent déjà pour '+title+'.');
+   after.report=r;
+  }
+  let recurring=null;
+  if(a.monthly!==undefined){
+   const m=a.monthly;
+   if(!m||!Number.isInteger(m.day)||m.day<1||m.day>31||typeof m.start!=='string'||!(/^\d{4}-(0[1-9]|1[0-2])$/).test(m.start)||occurrenceDate(m.start,m.day)<a.date)throw Error('Date de début du virement invalide pour '+title+'.');
+   const value=amount(m.amount);if(!value)throw Error('Le virement mensuel doit être supérieur à zéro.');
+   const candidates=rules.filter(r=>r.type==='saving'&&(!r.end||r.end>=m.start)&&(r.goalId===after.id||(!r.goalId&&(savingsImportKey(a.group,r.category)===key||savingsImportKey(a.group,r.title)===key||(kind&&(importAccountKind(a.group,r.category)===kind||importAccountKind(a.group,r.title)===kind))))));
+   const groups=new Map(candidates.map(r=>[r.group,r]));
+   if(groups.size>1)throw Error('Plusieurs récurrences existent déjà pour '+title+'. Vérifie-les avant l’import.');
+   const existing=[...groups.values()][0];
+   if(existing){
+    if(claimedRules.has(existing.group)||existing.amount!==value||existing.day!==m.day||existing.start>m.start)throw Error('Une récurrence différente existe déjà pour '+title+'. Ajuste-la dans Budget > Récurrences avant l’import.');
+    claimedRules.add(existing.group);
+    recurring={existing,status:existing.goalId?'Déjà programmée':'Déjà programmée, non associée au compte',amount:value,day:m.day,start:m.start};
+   }else{
+    const category=kind||title,rule={id:uid(),group:uid(),title:('Virement '+title).slice(0,120),type:'saving',amount:value,date:occurrenceDate(m.start,m.day),category,note:'',goalId:after.id,status:'planned',start:m.start,end:'',day:m.day};
+    recurring={rule,status:'À créer',amount:value,day:m.day,start:m.start};
+   }
+  }
+  changes.push({old,after,recurring});
  }
  return changes;
 }
 function openSavingsImport(){
- dialog('Importer mes comptes','<p class="hint">Colle le contenu préparé pour Joy. Les données restent sur ton appareil : aucun relevé n’est transmis à GitHub. Les comptes existants sont rapprochés par nom et catégorie ; aucune opération budgétaire n’est créée.</p><div class="field"><label for="f-savings-import">Code d’import</label><textarea class="savings-import-text" id="f-savings-import" name="savings-import" rows="6" required spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Colle ici le code fourni pour Joy"></textarea></div>','Vérifier');
+ dialog('Importer mes comptes','<p class="hint">Colle le contenu préparé pour Joy. Les données restent sur ton appareil : aucun relevé n’est transmis à GitHub. Vérifie les soldes et les éventuels virements mensuels avant l’enregistrement.</p><div class="field"><label for="f-savings-import">Code d’import</label><textarea class="savings-import-text" id="f-savings-import" name="savings-import" rows="6" required spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Colle ici le code fourni pour Joy"></textarea></div>','Vérifier');
  onSubmit=fd=>{
   const raw=String(fd.get('savings-import')||'');
   let changes;try{if(raw.length>100000)throw Error('Import trop volumineux.');changes=savingsImportPlan(raw)}catch(e){return err(e instanceof SyntaxError?'Le code n’est pas un JSON valide.':e.message)}
-  const before=JSON.stringify(state.goals);
-  dialog('Vérifier les comptes','<p class="hint">Vérifie les soldes et les comptes correspondants. Aucune opération, récurrence, tâche ou autre compte ne sera modifié.</p>'+(state.demo?'<p class="hint">Attention : Joy contient encore des données de démonstration.</p>':'')+'<div class="savings-import-preview">'+changes.map(({old,after})=>'<div><span><strong>'+h(after.title)+'</strong><small>'+h(groupName(after))+' · '+(old?'Actualiser':'Créer')+' · '+h(dateName(after.snapshot.date))+'</small>'+(old?.snapshot?'<small>Ancien relevé : '+money(old.snapshot.amount)+'</small>':'')+(after.target?'<small>Objectif : '+money(after.target)+'</small>':'')+'</span><strong>'+money(after.snapshot.amount)+'</strong></div>').join('')+'</div>','Confirmer l’import');
+  const before=JSON.stringify([state.goals,state.rules]);
+  dialog('Vérifier les comptes','<p class="hint">Vérifie les comptes, les soldes et les nouvelles récurrences. Les versements passés restent inchangés ; les virements programmés sont prévus, non réalisés.</p>'+(state.demo?'<p class="hint">Attention : Joy contient encore des données de démonstration.</p>':'')+'<div class="savings-import-preview">'+changes.map(({old,after,recurring})=>'<div><span><strong>'+h(after.title)+'</strong><small>'+h(groupName(after))+' · '+(old?'Actualiser':'Créer')+' · '+h(dateName(after.snapshot.date))+'</small>'+(old?.snapshot?'<small>Ancien relevé : '+money(old.snapshot.amount)+'</small>':'')+(after.target?'<small>Objectif : '+money(after.target)+'</small>':'')+(recurring?'<small><strong>'+money(recurring.amount)+'/mois</strong> · le '+recurring.day+' · dès '+h(monthName(recurring.start))+' · '+h(recurring.status)+'</small>':'')+'</span><strong>'+money(after.snapshot.amount)+'</strong></div>').join('')+'</div>','Confirmer l’import');
   onSubmit=()=>{
-   if(JSON.stringify(state.goals)!==before)return err('Les comptes ont changé depuis la vérification. Annule et recommence l’import.');
+   if(JSON.stringify([state.goals,state.rules])!==before)return err('Les comptes ou récurrences ont changé depuis la vérification. Annule et recommence l’import.');
    const replacements=new Map(changes.filter(c=>c.old).map(c=>[c.old.id,c.after]));
-   const next={...state,goals:[...state.goals.map(g=>replacements.get(g.id)||g),...changes.filter(c=>!c.old).map(c=>c.after)]};
+   const next={...state,goals:[...state.goals.map(g=>replacements.get(g.id)||g),...changes.filter(c=>!c.old).map(c=>c.after)],rules:[...state.rules,...changes.filter(c=>c.recurring?.rule).map(c=>c.recurring.rule)]};
    if(!validBackup(next))return err('L’import est invalide. Aucune donnée n’a été modifiée.');
    const previous=state;state=next;
    if(!persist()){state=previous;return err('Impossible d’enregistrer sur cet appareil. Tes données précédentes ont été conservées.')}
-   $('#dialog').close();page='savings';render();toast(changes.length+' compte(s) importé(s)');
+   $('#dialog').close();page='savings';render();toast(changes.length+' compte(s) importé(s) · '+changes.filter(c=>c.recurring?.rule).length+' nouvelle(s) récurrence(s)');
   };
  };
 }
-
 function openBalance(g){
  if(!g)return;
  dialog('Actualiser '+g.title,field('Solde réel visible (€)','balance','number',g.snapshot?g.snapshot.amount/100:goalBalance(g.id)/100,'required min="0" max="10000000000" step="0.01"')+field('Date du relevé','date','date',g.snapshot?.date||today(),'required max="'+today()+'" min="1900-01-01"')+'<p class="hint">Ce solde remplace le montant estimé à partir de cette date. Il n’ajoute ni virement ni abondement fictif à ton budget. Actualise-le à partir de ton relevé.</p>');
