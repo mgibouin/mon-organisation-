@@ -1,6 +1,6 @@
 # Joy — espace bancaire privé (version de test)
 
-**Statut : pré-audit technique, pas un audit indépendant. Ne pas connecter de compte réel pour le moment.** La version actuelle de Joy (GitHub Pages) n'est pas modifiée. Cette version séparée conserve l'interface actuelle, les budgets, l'épargne et les tâches, avec un module bancaire en lecture seule. Chef reste sur son adresse habituelle.
+**Statut : pré-audit technique, pas un audit indépendant. Ne pas connecter de compte réel pour le moment.** La version publique Joy 2 (GitHub Pages) fonctionne sans connexion bancaire. Cette version séparée conserve la même interface, les budgets, l'épargne et les tâches, avec un module bancaire en lecture seule. Chef reste sur son adresse habituelle.
 
 ## Architecture
 
