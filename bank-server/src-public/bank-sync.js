@@ -1,0 +1,239 @@
+/* Joy – synchronisation bancaire volontaire, données budgétaires locales. */
+let bankBusy=false,bankMessage='',bankRemote=[],bankReady=false,bankMode='SANDBOX';
+function bankData(){
+  if(!state.bank||typeof state.bank!=='object'||Array.isArray(state.bank))state.bank={};
+  const b=state.bank;
+  for(const key of ['seen','learned','review','balances'])if(!b[key]||typeof b[key]!=='object'||Array.isArray(b[key]))b[key]={};
+  return b;
+}
+async function bankRequest(path,data){
+  const result=await fetch('/api'+path,{method:data===undefined?'GET':'POST',headers:{...(data===undefined?{}:{'Content-Type':'application/json'})},body:data===undefined?undefined:JSON.stringify(data),cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(60000)});
+  if(result.status===401||result.status===403)throw Error('Connexion privée expirée. Recharge Joy pour te reconnecter.');
+  const json=await result.json();
+  if(!result.ok)throw Error(json.error||'Connexion bancaire indisponible.');
+  return json;
+}
+function bankNorm(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\d+/g,' ').replace(/[^a-z ]/g,' ').trim().replace(/ +/g,' ')}
+function bankMerchant(t){return t.direction+'|'+bankNorm(t.title||t.detail).slice(0,100)}
+function bankCategorize(t){
+  const learned=Object.hasOwn(bankData().learned,bankMerchant(t))?bankData().learned[bankMerchant(t)]:null;
+  if(learned&&['income','expense','saving'].includes(learned.type)&&typeof learned.category==='string'&&learned.category)return learned;
+  const text=bankNorm(t.title+' '+t.detail),m=String(t.mcc||'');
+  if(t.direction==='credit'){
+    if(/\b(salaire|paie|urssaf|laposte|la poste)\b/.test(text))return {type:'income',category:'Salaire'};
+    if(/\b(caf|apl|allocations)\b/.test(text))return {type:'income',category:'Aides'};
+    if(/\b(remboursement|cpam|refund)\b/.test(text))return {type:'income',category:'Remboursements'};
+    return {type:'income',category:'Autres revenus'};
+  }
+  if(/\b(livret|epargne|pea|peg|trade republic)\b/.test(text))return {type:'saving',category:'Autre épargne'};
+  const rules=[
+    ['Courses',/\b(carrefour|leclerc|intermarche|lidl|aldi|auchan|super u|monoprix|picard|netto|biocoop)\b/,['5411','5422','5441','5451','5462','5499']],
+    ['Transport',/\b(sncf|naolib|tan|totalenergies|essence|uber|parking|peage|shell|bp)\b/,['4111','4112','4121','4131','5541','5542','7512','7523']],
+    ['Santé',/\b(pharmacie|doctolib|medecin|dentiste|laboratoire|opticien)\b/,['5912','8011','8021','8041','8042','8043','8099']],
+    ['Abonnements',/\b(netflix|spotify|deezer|openai|chatgpt|disney|apple com bill|basic fit|amazon prime)\b/,['4899']],
+    ['Logement',/\b(loyer|edf|engie|eau|veolia)\b/,['4900','6513']],
+    ['Restaurants',/\b(mcdonald|burger king|restaurant|deliveroo|ubereats|uber eats|kfc|boulangerie|starbucks)\b/,['5812','5814','5813']],
+    ['Shopping',/\b(zara|h m|vinted|sephora|ikea|amazon|asos|parfois|shein)\b/,['5311','5651','5661','5691','5945','5977']],
+    ['Loisirs',/\b(cinema|ugc|pathe|fnac|decathlon|zoo|theatre)\b/,['7832','7922','7991','7996','7997','7999']],
+    ['Vacances',/\b(booking|airbnb|fram|hotel|air france|ryanair|easyjet)\b/,['4722','7011','4511']]
+  ];
+  for(const [category,rx,mcc] of rules)if(rx.test(text)||mcc.includes(m))return {type:'expense',category};
+  return {type:'expense',category:'Autres dépenses'};
+}
+function bankLearn(row,next){
+  if(!/^(debit|credit)\|[a-z ]{1,100}$/.test(row?.bankMerchant||'')||!/^bank-[a-f0-9]{64}$/.test(row?.bankId||'')||!next.category||!['income','expense','saving'].includes(next.type))return;
+  next.bankMerchant=row.bankMerchant;next.bankId=row.bankId;next.bankSource=row.bankSource;
+  bankData().learned[row.bankMerchant]={type:next.type,category:next.category,goalId:next.goalId||''};
+}
+function validateBankBackup(b){
+  if(!b||typeof b!=='object'||Array.isArray(b))return false;
+  const obj=(o,fn,max=100000)=>o===undefined||!!(o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length<=max&&Object.entries(o).every(([k,v])=>fn(k,v)));
+  const txt=(v,n)=>typeof v==='string'&&v.length<=n;
+  const bid=k=>/^bank-[a-f0-9]{64}$/.test(k), aid=k=>/^[a-f0-9]{64}$/.test(k);
+  const ts=v=>v===undefined||v===null||(txt(v,35)&&Number.isFinite(Date.parse(v)));
+  return (b.primary===undefined||b.primary===''||aid(b.primary))&&
+    (b.from===undefined||/^\d{4}-\d{2}-\d{2}$/.test(b.from))&&ts(b.lastSync)&&ts(b.lastAttempt)&&
+    obj(b.seen,(k,v)=>bid(k)&&v===true)&&
+    obj(b.learned,(k,v)=>/^(debit|credit)\|[a-z ]{0,100}$/.test(k)&&v&&['income','expense','saving'].includes(v.type)&&txt(v.category,120)&&txt(v.goalId||'',150),10000)&&
+    obj(b.review,(k,v)=>bid(k)&&bankValidTx(v)&&v.id===k&&txt(v.source,250),10000)&&
+    obj(b.balances,(k,v)=>aid(k)&&v&&txt(v.bank,120)&&txt(v.name,120)&&Number.isSafeInteger(v.amount)&&Math.abs(v.amount)<=1000000000000&&['CLBD','ITBD','CLAV','ITAV'].includes(v.kind)&&txt(v.at,10),200);
+}
+function bankValidTx(t){return t&&/^bank-[a-f0-9]{64}$/.test(t.id)&&/^\d{4}-\d{2}-\d{2}$/.test(t.date)&&Number.isFinite(Date.parse(t.date))&&new Date(t.date).toISOString().slice(0,10)===t.date&&Number.isSafeInteger(t.amount)&&t.amount>0&&t.amount<=1000000000000&&['debit','credit'].includes(t.direction)&&typeof t.title==='string'&&t.title.length<=120&&typeof t.detail==='string'&&t.detail.length<=200}
+function bankNearby(t){
+  let d=new Date(t.date+'T12:00:00'),rows=[];
+  for(const m of new Set([monthShift(monthOf(t.date),-1),monthOf(t.date),monthShift(monthOf(t.date),1)]))rows.push(...getRows(m));
+  return rows.filter(r=>!r.bankId&&r.amount===t.amount&&(t.direction==='credit'?r.type==='income':['saving','expense'].includes(r.type))&&Math.abs(new Date(r.date+'T12:00:00')-d)<=3*86400000);
+}
+function bankIsTransfer(t){
+  return /\b(virement|transfer|transfert|vir|sepa recu|epargne|livret|pea|peg)\b/.test(bankNorm(t.title+' '+t.detail));
+}
+function bankAdd(t,source,choice){
+  const b=bankData(), cat=choice||bankCategorize(t),goalId=cat.type==='saving'&&state.goals.some(g=>g.id===cat.goalId)?cat.goalId||'':'';
+  state.transactions.push({id:t.id,type:cat.type,amount:t.amount,date:t.date,title:t.title,category:cat.category,note:'',goalId,status:'done',bankId:t.id,bankSource:source,bankMerchant:bankMerchant(t)});
+  b.seen[t.id]=true;delete b.review[t.id];
+}
+function bankImport(transactions,source){
+  const b=bankData();let imported=0,reviews=0;
+  for(const t of transactions){
+    if(!bankValidTx(t)||Object.hasOwn(b.seen,t.id)||Object.hasOwn(b.review,t.id)||state.transactions.some(x=>x.id===t.id||x.bankId===t.id))continue;
+    const matches=bankNearby(t), learned=Object.hasOwn(b.learned,bankMerchant(t));
+    if(matches.length||(!learned&&bankIsTransfer(t))){b.review[t.id]={...t,source};reviews++}
+    else{bankAdd(t,source);imported++}
+  }
+  return {imported,reviews};
+}
+function bankCard(){
+  const b=bankData(),pending=Object.keys(b.review).length;
+  const status=(bankMode==='SANDBOX'?'Mode test · données fictives · ':'')+(bankBusy?'Synchronisation en cours…':b.lastSync?'Dernier import : '+new Date(b.lastSync).toLocaleString('fr-FR'):'Connexion en lecture seule · accès privé');
+  return '<section class="card" style="margin-bottom:16px"><div class="card-head" style="flex-wrap:wrap;margin-bottom:8px"><div><h2>Mes comptes bancaires</h2><p>'+h(status)+'</p></div><div class="row-actions" style="flex-wrap:wrap">'+button('Gérer les comptes','bank-setup','secondary small')+(b.primary||bankReady?button('Actualiser','bank-sync','secondary small'):'')+'</div></div>'+(bankMessage?'<p class="hint" role="status">'+h(bankMessage)+'</p>':'')+(pending?'<div style="margin-top:10px">'+button(pending+' opération'+(pending>1?'s':'')+' à vérifier','bank-review','secondary small')+'</div>':'')+'</section>';
+}
+function bankBalancesCard(){
+  const b=bankData(),entries=Object.values(b.balances);
+  if(!entries.length)return '';
+  return '<section class="card savings-note"><div class="card-head"><div><h2>Soldes bancaires synchronisés</h2><p>Derniers soldes transmis par tes banques. Séparés des montants suivis manuellement.</p></div>'+button('Gérer','bank-setup','secondary small')+'</div>'+entries.map(a=>'<div class="category-row"><div><strong>'+h(a.name)+'</strong><br><small>'+h(a.bank)+' · '+h(a.kind==='CLAV'||a.kind==='ITAV'?'Disponible':'Comptable')+' · '+h(a.at)+'</small></div><strong class="amount-small">'+money(a.amount)+'</strong></div>').join('')+'</section>';
+}
+async function bankManage(){
+  if(bankBusy)return;
+  bankBusy=true;render();
+  try{
+    {const status=await bankRequest('/status');bankRemote=status.connections||[];bankMode=status.mode||'SANDBOX';bankReady=true;}
+    const accounts=bankRemote.flatMap(c=>c.accounts.map(a=>({...a,expires:c.expires})));
+    const b=bankData();
+    const available=accounts.filter(a=>Date.parse(a.expires)>Date.now());
+    const min=new Date(Date.now()-89*86400000).toISOString().slice(0,10);
+    const start=b.from&&b.from>=min?b.from:today();
+    dialog('Mes comptes connectés',
+      '<p class="hint">Choisis le compte dont les opérations alimentent ton budget. Tous les autres comptes accessibles restent affichés en solde uniquement, pour éviter de compter deux fois les virements.</p>'+
+      (bankRemote.length?bankRemote.map(c=>'<div class="category-row"><div><strong>'+h(c.bank)+'</strong><br><small>'+ (Date.parse(c.expires)<=Date.now()?'Autorisation à renouveler':'Connecté')+'</small></div><button type="button" class="btn secondary small" data-action="bank-disconnect" data-bank="'+h(c.bank)+'">Déconnecter</button></div>').join(''):'<p class="hint">Aucune banque connectée.</p>')+
+      '<div style="margin:14px 0"><button type="button" class="btn secondary" data-action="bank-connect">+ Connecter / renouveler une banque</button></div>'+
+      (available.length?select('Compte pour les opérations','primary',[['','Aucun (soldes seulement)'],...available.map(a=>[a.id,a.bank+' · '+a.name])],b.primary||'')+field('Importer depuis','from','date',start,'required min="'+min+'" max="'+today()+'"')+'<p class="hint">Les opérations déjà saisies de même montant à quelques jours près seront à vérifier. Les transferts ne sont pas ajoutés sans vérification.</p>':'')+
+      '<button type="button" class="text-btn" data-action="bank-lock">Me déconnecter de Joy</button>','Enregistrer');
+    onSubmit=fd=>{
+      if(available.length){b.primary=String(fd.get('primary')||'');b.from=String(fd.get('from')||today());b.lastSync=null}
+      $('#dialog').close();save('Configuration enregistrée');bankSync(true);
+    };
+  }catch(e){bankMessage=e.message;toast(e.message,true)}
+  finally{bankBusy=false;render()}
+}
+async function bankConnect(){
+  if(bankBusy)return;bankBusy=true;
+  try{
+    const {banks}=await bankRequest('/banks');
+    if(!banks?.length)throw Error('Aucune banque française disponible pour le moment.');
+    const ordered=[...banks].sort((a,b)=>Number(!/crédit mutuel/i.test(a.name))-Number(!/crédit mutuel/i.test(b.name))||a.name.localeCompare(b.name,'fr'));
+    dialog('Choisir ta banque',select('Banque','bank',ordered.map(x=>[x.name,x.name]),ordered[0].name)+'<p class="hint">Tu seras redirigée vers Enable Banking puis vers ta banque pour autoriser la lecture de tes comptes. Aucun virement ne sera possible.</p>','Autoriser');
+    onSubmit=async fd=>{
+      if(bankBusy)return;bankBusy=true;
+      try{const data=await bankRequest('/connect',{bank:fd.get('bank')});const url=new URL(data.url);if(url.protocol!=='https:'||!['auth.enablebanking.com','enablebanking.com'].includes(url.hostname))throw Error('Lien d’autorisation non reconnu.');window.location.assign(url.href)}catch(e){err(e.message);bankBusy=false}
+    };
+  }catch(e){toast(e.message,true)}
+  finally{bankBusy=false}
+}
+async function bankDisconnect(bank){
+  if(!window.confirm('Déconnecter '+bank+' ? Les opérations déjà importées resteront dans Joy.'))return;
+  try{
+    await bankRequest('/disconnect',{bank});const b=bankData();
+    for(const [id,a] of Object.entries(b.balances))if(a.bank===bank)delete b.balances[id];
+    b.lastSync=null;save('Banque déconnectée');$('#dialog').close();bankManage();
+  }catch(e){toast(e.message,true)}
+}
+function bankLock(){bankRemote=[];document.body.replaceChildren();window.location.assign('/cdn-cgi/access/logout')}
+async function bankSync(force=false){
+  if(bankBusy)return;
+  if(state.demo){if(force)toast('Efface d’abord les données fictives de démonstration.',true);return;}
+  const b0=bankData();
+  if(!force&&(!b0.primary||!b0.from||Date.now()-Date.parse(b0.lastAttempt||b0.lastSync||'1970-01-01')<6*3600000))return;
+  b0.lastAttempt=new Date().toISOString();persist();
+  bankBusy=true;bankMessage='';render();let imported=0,reviews=0,skipped=0,errors=[];
+  try{
+    {const status=await bankRequest('/status');bankRemote=status.connections||[];bankMode=status.mode||'SANDBOX';bankReady=true;}
+    if(!bankRemote.length){bankMessage='Connecte une première banque.';return}
+    const initialState=state;
+    for(const c of bankRemote){
+      if(Date.parse(c.expires)<=Date.now()){errors.push(c.bank+' : autorisation à renouveler.');continue}
+      for(const a of c.accounts){
+        if(state!==initialState)throw Error('Tes données ont changé pendant la synchronisation. Réessaie.');
+        const b=bankData(), transactions=a.id===b.primary&&!!b.from;
+        let from=b.from;
+        const min=new Date(Date.now()-89*86400000).toISOString().slice(0,10);
+        if(from&&from<min)from=min;
+        try{
+          const data=await bankRequest('/sync',{account:a.id,transactions,from});
+          if(state!==initialState)throw Error('Tes données ont changé. Réessaie.');
+          if(data.balance&&Number.isSafeInteger(data.balance.amount)){
+            b.balances[a.id]={name:a.name,bank:a.bank,amount:data.balance.amount,kind:data.balance.kind,at:data.balance.date||today()};
+          }
+          if(data.balanceError)errors.push(a.name+' : solde indisponible.');
+          if(transactions){const result=bankImport(data.transactions||[],a.bank+' · '+a.name);imported+=result.imported;reviews+=result.reviews;skipped+=Number(data.skipped)||0}
+          persist();
+        }catch(e){errors.push(a.name+' : '+e.message)}
+      }
+    }
+    const b=bankData();if(!errors.length)b.lastSync=new Date().toISOString();
+    bankMessage=[imported+' nouvelle'+(imported!==1?'s':'')+' opération'+(imported!==1?'s':''),reviews?reviews+' à vérifier':'',skipped?skipped+' non importée(s), identifiant ou montant indisponible':'',...errors].filter(Boolean).join(' · ');
+    save(errors.length?'Synchronisation partielle':'Synchronisation terminée');
+  }catch(e){bankMessage=e.message;toast(e.message,true)}
+  finally{bankBusy=false;render()}
+}
+function bankReview(){
+  const entries=Object.values(bankData().review);
+  if(!entries.length){toast('Rien à vérifier');return}
+  const t=entries.sort((a,b)=>a.date.localeCompare(b.date))[0], matches=bankNearby(t), suggested=bankCategorize(t);
+  dialog('Opération à vérifier · '+entries.length+' restante(s)', '<p><strong>'+h(t.title)+'</strong> · '+(t.direction==='credit'?'+':'−')+money(t.amount)+'</p><p class="hint">'+h(t.date)+' · '+h(t.source)+'</p>'+
+    '<p class="hint">'+(matches.length?'Une opération de montant similaire existe déjà. Tu peux l’associer plutôt que la compter deux fois.':'Ce mouvement peut être un transfert entre comptes. Choisis comment le traiter.')+'</p>'+
+    select('Action','decision',[['new','Importer comme nouvelle opération'],...matches.map(r=>['match:'+r.id,'Associer à '+r.title+' · '+r.date+' · '+r.category]),['ignore','Ignorer (transfert interne / doublon)']],matches.length?'match:'+matches[0].id:'new')+
+    select('Type si nouvel import','type',Object.entries(types),suggested.type)+field('Catégorie si nouvel import','category','text',suggested.category,'required maxlength="120"'),'Valider');
+  onSubmit=fd=>{
+    const action=String(fd.get('decision')),b=bankData();
+    if(action==='new'){
+      const cat=String(fd.get('category')).trim(),type=String(fd.get('type'));
+      if(!cat||!Object.hasOwn(types,type))return err('Choisis une catégorie.');
+      const choice={type,category:cat};bankAdd(t,t.source,choice);
+      if(bankNorm(t.title)!=='operation bancaire')b.learned[bankMerchant(t)]=choice;
+    }else if(action==='ignore'){b.seen[t.id]=true;delete b.review[t.id]}
+    else if(action.startsWith('match:')){
+      const row=bankNearby(t).find(r=>r.id===action.slice(6));
+      if(!row)return err('Cette opération a changé. Ferme et recommence.');
+      const next={...row,status:'done',bankId:t.id,bankSource:t.source,bankMerchant:bankMerchant(t)};
+      saveOccurrence(row,next,'one');b.seen[t.id]=true;delete b.review[t.id];if(bankNorm(t.title)!=='operation bancaire')b.learned[bankMerchant(t)]={type:row.type,category:row.category,goalId:row.goalId||''}
+    }else return err('Action inconnue.');
+    $('#dialog').close();save('Opération traitée');if(Object.keys(b.review).length)bankReview();
+  };
+}
+let privateCheckBusy=false;
+async function ensurePrivateSession(){
+  if(privateCheckBusy||document.visibilityState==='hidden')return true;
+  privateCheckBusy=true;
+  const main=document.querySelector('#main');if(main)main.style.visibility='hidden';
+  try{
+    const r=await fetch('/api/security-status',{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(10000)});
+    if(!r.ok||!(await r.json()).ok)throw Error('Access required');
+    if(main)main.style.visibility='';return true;
+  }catch{
+    document.body.replaceChildren();
+    const box=document.createElement('main'),title=document.createElement('h1'),msg=document.createElement('p'),link=document.createElement('a');
+    title.textContent='Joy est verrouillée';msg.textContent='Reconnecte-toi à ton espace privé pour consulter tes opérations.';link.textContent='Me reconnecter';link.className='btn';link.href='/';box.append(title,msg,link);document.body.appendChild(box);
+    return false;
+  }finally{privateCheckBusy=false}
+}
+function bankInit(){
+  if(location.hash.startsWith('#joy-bank=')){
+    const status=location.hash.slice(10);history.replaceState(null,'',location.pathname+location.search);
+    if(status==='ok'){toast('Autorisation reçue. Choisis ton compte.');bankManage()}
+    else {bankMessage='Connexion '+(status==='cancelled'?'annulée':status==='empty'?'sans compte EUR accessible':'non aboutie')+'. Tu peux réessayer.';render()}
+  }else bankSync();
+  document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&await ensurePrivateSession())bankSync()});
+  window.addEventListener('pageshow',e=>{if(e.persisted)ensurePrivateSession()});
+  setInterval(()=>{if(document.visibilityState==='visible')ensurePrivateSession()},5*60*1000);
+}
+document.addEventListener('click',e=>{
+  const btn=e.target.closest('[data-action^="bank-"]');if(!btn)return;e.preventDefault();
+  switch(btn.dataset.action){
+    case 'bank-setup':bankManage();break;
+    case 'bank-connect':bankConnect();break;
+    case 'bank-sync':bankSync(true);break;
+    case 'bank-review':bankReview();break;
+    case 'bank-lock':bankLock();break;
+    case 'bank-disconnect':bankDisconnect(btn.dataset.bank);break;
+  }
+});
