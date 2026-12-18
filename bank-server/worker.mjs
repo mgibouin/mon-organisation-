@@ -18,9 +18,19 @@ function authorizedConsentUrl(raw,mode){
   try{
     const url=new URL(raw);
     const allowed=["https://auth.enablebanking.com","https://enablebanking.com"];
-    if(mode==="SANDBOX")allowed.push("https://tilisy.enablebanking.com");
+    if(mode==="SANDBOX")allowed.push("https://tilisy.enablebanking.com","https://tilisy-sandbox.enablebanking.com");
     return allowed.includes(url.origin)&&!url.username&&!url.password?url:null;
   }catch{return null;}
+}
+// For authenticated sandbox troubleshooting only. Never return the actual link, path, query, credentials or session identifiers.
+function consentDiagnostic(raw){
+  if(typeof raw!=="string")return "format invalide";
+  try{
+    const url=new URL(raw);
+    if(url.protocol!=="https:")return "protocole refusé";
+    if(url.username||url.password)return "identifiants dans le lien";
+    return "domaine : "+url.hostname.slice(0,253)+(url.port?" (port non standard)":"");
+  }catch{return "format invalide";}
 }
 function verifyConfig(env){
   if(!env.ENABLE_APP_ID || !env.ENABLE_PRIVATE_KEY)throw new Fail(503,"Serveur bancaire non configuré.");
@@ -173,7 +183,7 @@ export class BankState {
         const state=crypto.randomUUID();
         const result=await requestApi(env,"/auth",{method:"POST",body:{access:{valid_until:until},aspsp:{name:bank.name,country:"FR"},state,redirect_url:env.APP_ORIGIN+"/api/callback",psu_type:"personal",language:"fr"},request});
         const url=authorizedConsentUrl(result.url,env.BANK_MODE);
-        if(!url)throw new Fail(502,"Lien d’autorisation inattendu.");
+        if(!url)throw new Fail(502,"Lien d’autorisation inattendu."+(env.BANK_MODE==="SANDBOX"?" ["+consentDiagnostic(result.url)+"]":""));
         await this.storage.put("state:"+state,{bank:bank.name,expires:Date.now()+15*60*1000,until});
         return json({url:url.href});
       }
