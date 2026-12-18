@@ -7,9 +7,11 @@ function bankData(){
   return b;
 }
 async function bankRequest(path,data){
+  if(!vaultIsOpen())throw Error('Coffre verrouillé.');const epoch=vaultEpoch;
   const result=await fetch('/api'+path,{method:data===undefined?'GET':'POST',headers:{...(data===undefined?{}:{'Content-Type':'application/json'})},body:data===undefined?undefined:JSON.stringify(data),cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(60000)});
   if(result.status===401||result.status===403)throw Error('Connexion privée expirée. Recharge Joy pour te reconnecter.');
   const json=await result.json();
+  if(!vaultIsOpen()||epoch!==vaultEpoch)throw Error('Coffre verrouillé.');
   if(!result.ok)throw Error(json.error||'Connexion bancaire indisponible.');
   return json;
 }
@@ -144,9 +146,9 @@ async function bankDisconnect(bank){
     b.lastSync=null;save('Banque déconnectée');$('#dialog').close();bankManage();
   }catch(e){toast(e.message,true)}
 }
-function bankLock(){bankRemote=[];document.body.replaceChildren();window.location.assign('/cdn-cgi/access/logout')}
+function bankLock(){return vaultLock(true)}
 async function bankSync(force=false){
-  if(bankBusy)return;
+  if(bankBusy||!vaultIsOpen())return;
   if(state.demo){if(force)toast('Efface d’abord les données fictives de démonstration.',true);return;}
   const b0=bankData();
   if(!force&&(!b0.primary||!b0.from||Date.now()-Date.parse(b0.lastAttempt||b0.lastSync||'1970-01-01')<6*3600000))return;
@@ -209,6 +211,7 @@ function bankReview(){
 }
 let privateCheckBusy=false;
 async function ensurePrivateSession(){
+  if(!vaultIsOpen())return false;
   if(privateCheckBusy||document.visibilityState==='hidden')return true;
   privateCheckBusy=true;
   const main=document.querySelector('#main');if(main)main.style.visibility='hidden';
@@ -217,9 +220,7 @@ async function ensurePrivateSession(){
     if(!r.ok||!(await r.json()).ok)throw Error('Access required');
     if(main)main.style.visibility='';return true;
   }catch{
-    document.body.replaceChildren();
-    const box=document.createElement('main'),title=document.createElement('h1'),msg=document.createElement('p'),link=document.createElement('a');
-    title.textContent='Joy est verrouillée';msg.textContent='Reconnecte-toi à ton espace privé pour consulter tes opérations.';link.textContent='Me reconnecter';link.className='btn';link.href='/';box.append(title,msg,link);document.body.appendChild(box);
+    await vaultLock();
     return false;
   }finally{privateCheckBusy=false}
 }
@@ -234,7 +235,7 @@ function bankInit(){
   setInterval(()=>{if(document.visibilityState==='visible')ensurePrivateSession()},5*60*1000);
 }
 document.addEventListener('click',e=>{
-  const btn=e.target.closest('[data-action^="bank-"]');if(!btn)return;e.preventDefault();
+  const btn=e.target.closest('[data-action^="bank-"]');if(!btn||!vaultIsOpen())return;e.preventDefault();
   switch(btn.dataset.action){
     case 'bank-setup':bankManage();break;
     case 'bank-connect':bankConnect();break;
