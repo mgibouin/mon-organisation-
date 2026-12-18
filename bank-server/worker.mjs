@@ -92,7 +92,7 @@ function asAccount(a,bank){
 }
 function publicAccount({uid,...a}){return a}
 const ROUTES=new Map([["/api/banks","GET"],["/api/connect","POST"],["/api/status","GET"],["/api/sync","POST"],["/api/disconnect","POST"],["/api/callback","GET"]]);
-const ASSET_PATHS=new Set(["/","/index.html","/joy.js","/bank-sync.js","/manifest.webmanifest","/joy-icon.svg","/joy-app-192-v3.png","/joy-app-512-v3.png","/joy-favicon-v3.png","/apple-touch-icon-joy-v3.png"]);
+const ASSET_PATHS=new Set(["/","/index.html","/joy.js","/bank-sync.js","/vault.js","/manifest.webmanifest","/joy-icon.svg","/joy-app-192-v3.png","/joy-app-512-v3.png","/joy-favicon-v3.png","/apple-touch-icon-joy-v3.png"]);
 const SEC_HEADERS={
   "Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY",
   "Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=(), payment=()",
@@ -195,7 +195,8 @@ export class BankState {
         const body=await bodyOf(request),conn=connections.map(([,c])=>c).find(c=>c.accounts.some(a=>a.id===body.account));
         const account=conn?.accounts.find(a=>a.id===body.account);
         if(!account)throw new Fail(404,"Compte non connecté.");
-        if(Date.parse(conn.expires)<=Date.now())throw new Fail(409,"La connexion à "+conn.bank+" doit être renouvelée.");
+        const expiry=Date.parse(conn.expires);
+        if(!Number.isFinite(expiry)||expiry<=Date.now())throw new Fail(409,"La connexion à "+conn.bank+" doit être renouvelée.");
         if(typeof body.transactions!=="boolean")throw new Fail(400,"Sélection de synchronisation invalide.");
         const from=body.from;
         if(body.transactions&&(!dateOK(from)||from>day(Date.now())||from<day(Date.now()-MAX_DAYS*86400000)))throw new Fail(400,"Choisis une date dans les 90 derniers jours.");
