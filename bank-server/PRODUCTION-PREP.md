@@ -24,3 +24,7 @@ Sources officielles : https://enablebanking.com/docs/api/linked-accounts/ ; http
 
 ## Premier build
 Une fois le dépôt connecté, le premier build est déclenché par un commit sur la branche de préparation. Vérifier le résultat dans Deployments, ainsi que l'absence de clés Enable Banking et la désactivation ALLOW_LIVE_BANKING=NO. Le succès du build seul ne valide pas la sécurité du déploiement.
+
+## Limitation du consentement réel à un compte courant
+
+La production doit refuser tout consentement contenant plus d'un compte, un compte non EUR ou un compte dont le type déclaré n'est pas CACC. Le Worker tente de révoquer toute session refusée et n'importe aucune opération de ces sessions. Le consentement doit également être limité à un seul compte courant dans l'interface du fournisseur ; si cette sélection n'est pas possible, interrompre la connexion. Les tests automatisés locaux (36 réussis) couvrent notamment ce contrôle. Le déploiement de cette protection ne constitue pas une autorisation d'activer la connexion réelle : ALLOW_LIVE_BANKING reste à NO jusqu'aux vérifications du déploiement.
