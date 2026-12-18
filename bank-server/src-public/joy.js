@@ -57,7 +57,10 @@ async function vaultOpen(e){
   const exists=localStorage.getItem(JoyVault.KEY)!==null;
   if(!exists&&secret!==confirmation)throw Error('Les deux phrases ne correspondent pas.');
   const access=await fetch('/api/security-status',{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(10000)});
-  if(!access.ok||!(await access.json()).ok)throw Error('Session privée expirée. Actualise Joy pour te reconnecter.');
+  if(!access.ok)throw Error('Session privée expirée. Actualise Joy pour te reconnecter.');
+  const accessState=await access.json();
+  if(!accessState.ok)throw Error('Session privée expirée. Actualise Joy pour te reconnecter.');
+  if(typeof bankMode!=='undefined'&&accessState.mode==='PRODUCTION'){bankMode='PRODUCTION';bankBlocked=accessState.bankBlocked===true;}
   // All cryptographic failures are reported without displaying raw errors or secrets.
   try{state=exists?await vault.unlock(secret,validBackup):await vault.initialize(secret,validBackup,fresh)}
   catch(e){if(exists)throw Error('Phrase incorrecte, coffre altéré ou modifié dans un autre onglet. Aucune donnée n’a été effacée.');throw Error('Création impossible. Vérifie la phrase (16 caractères min.) et ferme les autres onglets Joy. Les données existantes sont conservées.');}
