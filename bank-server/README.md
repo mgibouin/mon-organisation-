@@ -6,14 +6,14 @@
 
 - Joy et l'API sont servis sur une adresse Cloudflare Workers dédiée, privée, **différente** de GitHub Pages et de la future production. Cloudflare Access n'autorise que ton e-mail, puis le Worker vérifie la signature, l'émetteur, l'audience et l'identité de son jeton sur chaque route. Les previews sont désactivées.
 - Le serveur utilise un identifiant et une clé Enable Banking qui restent exclusivement dans les secrets Cloudflare. Aucune clé bancaire ou jeton bancaire dans GitHub, le navigateur, les URLs, ou les sauvegardes. Aucun point d'entrée de paiement.
-- Le serveur conserve uniquement les identifiants techniques nécessaires aux sessions et autorisations, et retourne les transactions/solde à Joy. Les données affichées, le budget et les règles de catégories sont enregistrés **localement dans ton navigateur**, sans chiffrement applicatif. Le serveur ne stocke pas l'historique des dépenses. Un appareil déverrouillé ou compromis peut toujours exposer les données locales. L'export JSON est privé et non chiffré.
+- Le serveur conserve uniquement les identifiants techniques nécessaires aux sessions et autorisations, et retourne les transactions/solde à Joy. Les données affichées, le budget et les règles de catégories sont enregistrés **localement dans ton navigateur**, dans un coffre AES-256-GCM obligatoire. Le serveur ne stocke pas l'historique des dépenses. Un appareil déverrouillé ou compromis peut toujours exposer les données locales. Les nouveaux exports JSON sont chiffrés. Les anciens exports et les CSV restent en clair.
 - Le mode **SANDBOX** et son origine `joy-bank-sandbox.*.workers.dev` sont obligatoires pour les tests. Le serveur vérifie aussi le mode et les services de l'application Enable Banking. Une application réelle nécessite un déploiement distinct, une configuration explicite, des secrets différents et la validation préalable des tests réels (aucune configuration live fournie ici).
 
 ## Étape 1 — préparer l'espace de test (sans banque réelle)
 
 1. Crée un compte sur [Cloudflare](https://dash.cloudflare.com/sign-up) et active son authentification multifacteur. Utilise le forfait Workers Free et Zero Trust Free si disponible. **Ne souscris pas à une offre payante sans vérification.**
-2. Dans Workers & Pages, importe ton dépôt GitHub. Si le premier build utilise `main`, il échouera faute du dossier `bank-server` : dans Settings > Builds, sélectionne `joy-bank-preaudit` comme Production branch (c'est la branche du sandbox), désactive les preview builds et lance un nouveau build de cette branche. Racine du projet : `bank-server`. Commande de build : `node build.mjs`. Commande de déploiement : `npx wrangler deploy`. Le nom du Worker est `joy-bank-sandbox`. Ce déploiement sert seulement du code, sans donnée bancaire. Sans configuration valide il refuse l'accès.
-3. Dans le Worker > Access, active **Cloudflare Access** sur All traffic (pas uniquement Previews). Si nécessaire, configure Zero Trust Free. Dans la politique d'accès, limite le périmètre à l'adresse e-mail du propriétaire. Crée la politique d'accès qui permet uniquement ton propre e-mail. Pas de règle Everyone/Bypass. Idéalement utilise un fournisseur d'identité avec MFA; protège aussi ta boîte e-mail. Les URLs de preview restent désactivées.
+2. Dans Workers & Pages, importe ton dépôt GitHub et sélectionne la branche du pré-audit. Racine du projet : `bank-server`. Commande de build : `node build.mjs`. Commande de déploiement : `npx wrangler deploy`. Le nom du Worker est `joy-bank-sandbox`. Ce déploiement sert seulement du code, sans donnée bancaire. Sans configuration valide il refuse l'accès.
+3. Dans le Worker > Settings > Domains & Routes, active **Cloudflare Access** pour l'adresse `workers.dev`. Crée la politique d'accès qui permet uniquement ton propre e-mail. Pas de règle Everyone/Bypass. Idéalement utilise un fournisseur d'identité avec MFA; protège aussi ta boîte e-mail. Les URLs de preview restent désactivées.
 4. Dans Zero Trust > Access > Applications, récupère l'**Audience (AUD)** de cette application et le nom de domaine de ton équipe (format `https://<équipe>.cloudflareaccess.com`). Renseigne dans les variables du Worker :
    - `APP_ORIGIN` : ton URL exacte `https://joy-bank-sandbox.<sous-domaine>.workers.dev` (sans slash final)
    - `ACCESS_TEAM_URL` : domaine d'authentification exact de ton équipe
@@ -49,13 +49,13 @@ Une fois la validation faite, un déploiement **distinct** sur `joy-bank.<...>.w
 
 ## Migration de l'ancienne Joy
 
-Seulement lorsque l'espace privé de production aura été validé : sauvegarde depuis l'ancienne version (Réglages > Exporter une sauvegarde), ouvre la nouvelle adresse privée, puis importe la sauvegarde. **Ne pas importer tes vraies données dans le sandbox.** Conserve le fichier localement; il contient tes données financières en clair. Installe la nouvelle adresse sur ton écran d'accueil. Les deux versions gardent leurs propres données, et Chef reste accessible via son lien.
+Seulement lorsque l'espace privé de production aura été validé : sauvegarde depuis l'ancienne version (Réglages > Exporter une sauvegarde), ouvre la nouvelle adresse privée, puis importe la sauvegarde. **Ne pas importer tes vraies données dans le sandbox.** Conserve le fichier localement; une sauvegarde de la version publique peut contenir tes données financières en clair. Installe la nouvelle adresse sur ton écran d'accueil. Les deux versions gardent leurs propres données, et Chef reste accessible via son lien.
 
 ## Contrôles locaux
 
 ```sh
 node build.mjs
-node --test tests/security.test.mjs tests/frontend.test.cjs
+node --test tests/security.test.mjs tests/frontend.test.cjs tests/vault.test.cjs
 # Si Playwright + Chromium sont installés séparément :
 node tests/browser.test.cjs
 ```
@@ -64,3 +64,6 @@ Le test Chromium effectue des requêtes vers un mini-serveur local simulé uniqu
 
 ### Interface Joy 2
 L'interface a la même identité originale ivoire/rose et les mêmes fonctionnalités manuelles que Joy public. Les soldes synchronisés restent affichés séparément des placements manuels ; ne pas additionner un livret saisi et le même livret importé. Le PEG utilise une estimation indicative de la grille 2026, modifiable par année. Le PEA et le PEG restent saisis manuellement. Aucun accès bancaire réel ne doit être activé avant les validations du guide de sécurité.
+
+## Coffre-fort local — 18 décembre 2026
+Après l'authentification Cloudflare, Joy demande une phrase secrète de 16 caractères minimum (plusieurs mots aléatoires sont préférables), distincte des mots de passe bancaires. Le coffre chiffre les données locales en AES-256-GCM avec PBKDF2-HMAC-SHA-256 (600 000 itérations), sel aléatoire de 128 bits, IV de 96 bits renouvelé à chaque écriture et clé Web Crypto non exportable. Aucun secret n'est envoyé à un serveur. Ferme les autres onglets Joy avant la migration : l'ancien stockage est supprimé seulement après écriture et vérification du coffre. Une phrase oubliée ne peut pas être récupérée. Sauvegarde chiffrée et phrase doivent être conservées séparément. Verrouillage manuel et après dix minutes d'inactivité ; une navigation relance le déverrouillage. Les écritures sont sérialisées avec Web Locks (navigateur récent nécessaire). Les CSV explicitement exportés restent en clair. Ce chiffrement ne protège pas contre un appareil compromis, une extension malveillante ou un code d'application modifié lorsque le coffre est ouvert. Il ne chiffre pas les sessions techniques stockées côté serveur. Les sauvegardes anciennes, historiques du navigateur ou copies externes peuvent subsister.
