@@ -61,6 +61,20 @@ test("reject preview/alternate hostname and missing configuration",async()=>{
  assert.equal((await call("/",{host:"https://preview-joy-bank.test.workers.dev"})).status,403);
  assert.equal((await worker.fetch(new Request(ORIGIN+"/"),{...env,OWNER_EMAIL:""})).status,401)
 });
+test("native trusted Access context in sandbox requires exact audience and owner; no fallback on failure",async()=>{
+ const context=(aud,email)=>({access:{aud,async getIdentity(){return {email}}}});
+ const request=()=>new Request(ORIGIN+"/api/security-status");
+ const ok=await worker.fetch(request(),env,context(AUD,OWNER));
+ assert.equal(ok.status,200);assert.deepEqual(await ok.json(),{ok:true});
+ for(const [ctx,code] of [[context("another-app",OWNER),"AUD"],[context(AUD,"other@example.test"),"OWNER"],[context(AUD,""),"IDENTITY"],[{access:{aud:AUD,async getIdentity(){throw Error("private diagnostic")}}},"IDENTITY"]]){
+  const r=await worker.fetch(new Request(ORIGIN+"/api/security-status",{headers:{"Cf-Access-Jwt-Assertion":token()}}),env,ctx);
+  assert.equal(r.status,401);const body=await r.json();assert.match(body.error,new RegExp("\\["+code+"\\]"));assert.doesNotMatch(body.error,/example.test|private diagnostic/);
+ }
+ assert.equal((await worker.fetch(request(),{...env,OWNER_EMAIL:""},context(AUD,OWNER))).status,401);
+ assert.equal((await worker.fetch(request(),{...env,BANK_MODE:"PRODUCTION"},context(AUD,OWNER))).status,401);
+ assert.equal((await worker.fetch(new Request("https://other.workers.dev/api/security-status"),env,context(AUD,OWNER))).status,403);
+ assert.equal((await worker.fetch(request(),env,{})).status,401);
+});
 test("live banking is off by default and requires separate host plus explicit review flag",async()=>{
  const live=await worker.fetch(new Request(ORIGIN+"/api/status",{headers:{"Cf-Access-Jwt-Assertion":token()}}),{...env,BANK_MODE:"PRODUCTION"});
  assert.equal(live.status,503);
