@@ -107,7 +107,7 @@ async function bankManage(){
     const min=new Date(Date.now()-89*86400000).toISOString().slice(0,10);
     const start=b.from&&b.from>=min?b.from:today();
     dialog('Mes comptes connectés',
-      '<p class="hint">Choisis le compte dont les opérations alimentent ton budget. Tous les autres comptes accessibles restent affichés en solde uniquement, pour éviter de compter deux fois les virements.</p>'+
+      '<p class="hint">'+(bankMode==='PRODUCTION'?'Seul ton compte courant EUR peut être connecté. Ne sélectionne aucun livret ni autre compte lors du consentement bancaire.':'Choisis le compte dont les opérations alimentent ton budget. Tous les autres comptes accessibles restent affichés en solde uniquement, pour éviter de compter deux fois les virements.')+'</p>'+
       (bankRemote.length?bankRemote.map(c=>'<div class="category-row"><div><strong>'+h(c.bank)+'</strong><br><small>'+ (Date.parse(c.expires)<=Date.now()?'Autorisation à renouveler':'Connecté')+'</small></div><button type="button" class="btn secondary small" data-action="bank-disconnect" data-bank="'+h(c.bank)+'">Déconnecter</button></div>').join(''):'<p class="hint">Aucune banque connectée.</p>')+
       '<div style="margin:14px 0"><button type="button" class="btn secondary" data-action="bank-connect">+ Connecter / renouveler une banque</button></div>'+
       (available.length?select('Compte pour les opérations','primary',[['','Aucun (soldes seulement)'],...available.map(a=>[a.id,a.bank+' · '+a.name])],b.primary||'')+field('Importer depuis','from','date',start,'required min="'+min+'" max="'+today()+'"')+'<p class="hint">Les opérations déjà saisies de même montant à quelques jours près seront à vérifier. Les transferts ne sont pas ajoutés sans vérification.</p>':'')+
@@ -230,6 +230,8 @@ function bankInit(){
   if(location.hash.startsWith('#joy-bank=')){
     const status=location.hash.slice(10);history.replaceState(null,'',location.pathname+location.search);
     if(status==='ok'){toast('Autorisation reçue. Choisis ton compte.');bankManage()}
+    else if(status==='single-account'){bankMessage='Connexion refusée : Joy accepte un seul compte courant EUR. Vérifie les comptes autorisés.';render()}
+    else if(status==='revoke-required'){bankMessage='Connexion refusée : vérifie et révoque le consentement dans ta banque.';render()}
     else {bankMessage='Connexion '+(status==='cancelled'?'annulée':status==='empty'?'sans compte EUR accessible':'non aboutie')+'. Tu peux réessayer.';render()}
   }else bankSync();
   document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&await ensurePrivateSession())bankSync()});
