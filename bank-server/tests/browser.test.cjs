@@ -37,15 +37,27 @@ const server=createServer(async(req,res)=>{
   page.on("pageerror",e=>error.push(e.message));
   // Existing manually entered transaction to reconcile with the bank feed.
   await page.addInitScript(({date})=>{
-    if(!localStorage.getItem("mon-carnet-v1"))localStorage.setItem("mon-carnet-v1",JSON.stringify({app:"mon-carnet",version:1,transactions:[{id:"manual",title:"Courses renseignées manuellement",type:"expense",amount:1234,date,category:"Courses",note:"",goalId:"",status:"done"}],rules:[],overrides:{},goals:[],tasks:[],events:[],limits:{},demo:false}));
+    if(!localStorage.getItem("mon-carnet-v1")&&!localStorage.getItem("joy-vault-v1"))localStorage.setItem("mon-carnet-v1",JSON.stringify({app:"mon-carnet",version:1,transactions:[{id:"manual",title:"Courses renseignées manuellement",type:"expense",amount:1234,date,category:"Courses",note:"",goalId:"",status:"done"}],rules:[],overrides:{},goals:[],tasks:[],events:[],limits:{},demo:false}));
   },{date});
   await page.goto(origin+"/");
+  const pass="phrase fictive alpha bravo delta";
+  await page.getByRole("heading",{name:"Créer mon coffre-fort"}).waitFor();
+  assert.equal(await page.getByText("Mes comptes bancaires",{exact:true}).isVisible(),false);
+  await page.locator("#vault-password").fill(pass);
+  await page.locator("#vault-confirm").fill(pass);
+  await page.locator("#vault-submit").click();
   await page.getByText("Mes comptes bancaires",{exact:true}).waitFor();
+  const decrypted=async()=>{
+    await page.waitForFunction(()=>vault.pending()===0);
+    return page.evaluate(async pass=>JoyVault.decryptBackup(localStorage.getItem("joy-vault-v1"),pass),pass);
+  };
+  assert.equal(await page.evaluate(()=>localStorage.getItem("mon-carnet-v1")),null);
+  assert.equal((await decrypted()).transactions.length,1);
   await page.getByRole("button",{name:"Gérer les comptes"}).click();
   await page.getByLabel("Compte pour les opérations").selectOption(account);
   await page.getByRole("button",{name:"Enregistrer",exact:true}).click();
   await page.getByRole("button",{name:"2 opérations à vérifier"}).waitFor();
-  let state=await page.evaluate(()=>JSON.parse(localStorage.getItem("mon-carnet-v1")));
+  let state=await decrypted();
   assert.equal(state.transactions.length,3,"manual + two auto-imported operations");
   assert.equal(Object.keys(state.bank.review).length,2);
   assert.equal(state.transactions.filter(t=>t.id===bid(2)).length,1);
@@ -57,7 +69,7 @@ const server=createServer(async(req,res)=>{
   await page.getByRole("button",{name:"Valider"}).click();
   await page.getByLabel("Action",{exact:true}).selectOption("ignore");
   await page.getByRole("button",{name:"Valider"}).click();
-  state=await page.evaluate(()=>JSON.parse(localStorage.getItem("mon-carnet-v1")));
+  state=await decrypted();
   assert.equal(Object.keys(state.bank.review).length,0);
   assert.equal(state.transactions.length,3);assert.equal(state.transactions.find(t=>t.id==="manual").bankId,bid(1));
   assert.equal(state.bank.seen[bid(3)],true);
@@ -68,12 +80,25 @@ const server=createServer(async(req,res)=>{
   transactions.push(tx(5,"Lidl",1600,"Courses","5411"));
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.getByText("1 nouvelle opération",{exact:false}).waitFor();
-  state=await page.evaluate(()=>JSON.parse(localStorage.getItem("mon-carnet-v1")));
+  state=await decrypted();
   assert.equal(state.transactions.length,4);assert.equal(state.transactions.find(t=>t.id===bid(5)).category,"Courses maison");
   assert.equal(state.transactions.filter(t=>t.id===bid(2)).length,1);
   await page.locator('#mobile-nav [data-page="savings"]').click();
   await page.getByText("Soldes bancaires synchronisés",{exact:true}).waitFor();
   assert.equal(await page.getByText("Livret A",{exact:true}).count(),1);
+  await page.getByRole("button",{name:"Verrouiller le coffre-fort"}).click();
+  await page.getByRole("heading",{name:"Déverrouiller Joy"}).waitFor();
+  assert.equal(await page.getByText("Mon budget",{exact:true}).isVisible(),false);
+  await page.locator("#vault-password").fill("wrong test phrase");
+  await page.locator("#vault-submit").click();
+  await page.getByText(/Phrase incorrecte/).waitFor();
+  assert.equal(await page.locator("#joy-app").isVisible(),false);
+  await page.locator("#vault-password").fill(pass);
+  await page.locator("#vault-submit").click();
+  await page.getByText("Mes comptes bancaires",{exact:true}).waitFor();
+  assert.equal((await decrypted()).transactions.length,4);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("mon-carnet-v1")),null);
+  assert.doesNotMatch(await page.evaluate(()=>localStorage.getItem("joy-vault-v1")),/Lidl|Courses maison|alpha bravo/);
   assert.deepEqual(error,[]);
   assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).length),0,"no API secret or bank token in sessionStorage");
   assert.equal(await page.evaluate(()=>navigator.serviceWorker.getRegistrations().then(x=>x.length)),0);
