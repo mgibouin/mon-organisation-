@@ -119,7 +119,7 @@ function consentUrl(raw){
   if(typeof raw!=='string')return null;
   try{
     const url=new URL(raw);
-    return ['https://auth.enablebanking.com','https://enablebanking.com','https://tilisy.enablebanking.com'].includes(url.origin)&&!url.username&&!url.password?url:null;
+    return ['https://auth.enablebanking.com','https://enablebanking.com','https://tilisy.enablebanking.com','https://tilisy-sandbox.enablebanking.com'].includes(url.origin)&&!url.username&&!url.password?url:null;
   }catch{return null;}
 }
 async function bankConnect(){
