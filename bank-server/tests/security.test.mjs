@@ -49,7 +49,7 @@ function call(path,{jwt=token(),method="GET",origin=ORIGIN,body,contentType="app
 }
 test("private page and API reject requests without Access assertions",async()=>{
  const before=providerCalls.length;
- for(const p of ["/","/joy.js","/bank-sync.js","/api/security-status","/api/status","/api/banks","/api/callback?state=fake&code=fake"]){const r=await call(p,{jwt:null});assert.equal(r.status,401)}
+ for(const p of ["/","/joy.js","/bank-sync.js","/vault.js","/api/security-status","/api/status","/api/banks","/api/callback?state=fake&code=fake"]){const r=await call(p,{jwt:null});assert.equal(r.status,401)}
  assert.equal(providerCalls.length,before);assert.equal(assetCalls,0);
 });
 test("reject forged signatures, algorithm confusion, wrong issuer/audience/email and expired/future claims",async()=>{
@@ -137,6 +137,13 @@ test("sync validates scope/date, paginates, deduplicates, skips pending & unstab
  const sync=await (await call("/api/sync",{method:"POST",body:{account:id,transactions:true,from:fakeToday}})).json();
  assert.equal(sync.transactions.length,2);assert.equal(sync.skipped,2);assert.equal(sync.transactions[0].amount,1234);assert.deepEqual(sync.transactions.map(t=>t.direction),["debit","debit"]);
  assert.equal(new Set(sync.transactions.map(t=>t.id)).size,2)
+});
+test("refuse synchronization when a stored consent has an invalid or expired date",async()=>{
+ const entry=[...store.entries()].find(([k])=>k.startsWith("connection:"));assert.ok(entry);
+ const [key,conn]=entry;const before=providerCalls.filter(c=>c.path.endsWith("/balances")||c.path.includes("/transactions")).length;
+ try{for(const expires of ["invalid","2000-01-01T00:00:00Z"]){store.set(key,{...conn,expires});const r=await call("/api/sync",{method:"POST",body:{account:conn.accounts[0].id,transactions:false}});assert.equal(r.status,409)}}
+ finally{store.set(key,conn)}
+ assert.equal(providerCalls.filter(c=>c.path.endsWith("/balances")||c.path.includes("/transactions")).length,before);
 });
 test("provider normalizer omits pending, invalid currencies and transaction IDs not guaranteed stable",()=>{
  const id="a".repeat(64),t=normalizeTransaction(book(),id);
