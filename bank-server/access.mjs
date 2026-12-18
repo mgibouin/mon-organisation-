@@ -9,10 +9,10 @@ function config(env){
   return u.origin;
 }
 // Cloudflare Workers' native Access context is supplied by the runtime, not by
-// HTTP headers. Use this documented verified identity path only in SANDBOX.
+// HTTP headers. Require the exact application audience and owner in both modes.
 // Keep the original strict signature verification as the separate JWT path.
 export async function verifyNativeAccess(env,ctx){
-  if(env.BANK_MODE!=="SANDBOX"||!ctx?.access)return null;
+  if(!["SANDBOX","PRODUCTION"].includes(env.BANK_MODE)||!ctx?.access)return null;
   try{config(env)}catch{return "CONFIG";}
   try{
     if(ctx.access.aud!==env.ACCESS_AUD)return "AUD";
