@@ -9,6 +9,7 @@ const {privateKey:providerPrivate}=generateKeyPairSync("rsa",{modulusLength:2048
 const KEY={...publicKey.export({format:"jwk"}),kid:KID,alg:"RS256",use:"sig"};
 const fakeToday=new Date().toISOString().slice(0,10);
 let providerCalls=[],assetCalls=0,authState,providerMock=true;
+let providerAuthUrl="https://auth.enablebanking.com/ais/start?sessionid=fake";
 const store=new Map();
 const storage={
  async get(k){return store.get(k)},async put(k,v){store.set(k,structuredClone(v))},
@@ -32,7 +33,7 @@ globalThis.fetch=async (input,opts={})=>{
  if(!providerMock)throw Error("provider unreachable");
  if(u.pathname==="/application")return Response.json({active:true,environment:"SANDBOX",services:["AIS"],redirect_urls:[ORIGIN+"/api/callback"]});
  if(u.pathname==="/aspsps")return Response.json({aspsps:[{name:"Crédit Mutuel",country:"FR",maximum_consent_validity:86400*90}]});
- if(u.pathname==="/auth"){authState=JSON.parse(opts.body).state;return Response.json({url:"https://auth.enablebanking.com/ais/start?sessionid=fake"})}
+ if(u.pathname==="/auth"){authState=JSON.parse(opts.body).state;return Response.json({url:providerAuthUrl})}
  if(u.pathname==="/sessions"&&opts.method==="POST")return Response.json({session_id:sid,aspsp:{name:"Crédit Mutuel",country:"FR"},psu_type:"personal",accounts:[{uid,identification_hash:"account-stable-hash",account_id:{iban:"FR7612345678"},name:"Mock Owner",product:"Compte courant",currency:"EUR",cash_account_type:"CACC"}]});
  if(u.pathname.endsWith("/balances"))return Response.json({balances:[{balance_amount:{currency:"EUR",amount:"123.45"},balance_type:"CLBD",reference_date:fakeToday}]});
  if(u.pathname.endsWith("/transactions"))return u.searchParams.has("continuation_key")?Response.json({transactions:[book(),book("reference-two"),{...book("pending"),status:"PDNG"}],continuation_key:null}):Response.json({transactions:[book(),{...book("noid"),entry_reference:null}],continuation_key:"next-page"});
@@ -152,4 +153,15 @@ test("provider failures are closed and do not expose credentials or internals",a
  const r=await call("/api/banks");assert.equal(r.status,500);
  assert.doesNotMatch(await r.text(),/key|private|Bearer|stack|owner@example/i);
  providerMock=true;
+});
+
+test("sandbox consent permits exact documented legacy HTTPS origin and rejects untrusted or credential-bearing URLs",async()=>{
+ const connect=()=>call("/api/connect",{method:"POST",body:{bank:"Crédit Mutuel"}});
+ try{
+  providerAuthUrl="https://tilisy.enablebanking.com/ais/start?sessionid=fake";
+  const ok=await connect();assert.equal(ok.status,200);assert.equal((await ok.json()).url,providerAuthUrl);
+  for(const raw of ["http://tilisy.enablebanking.com/ais/start","https://tilisy.enablebanking.com.evil.example/ais/start","https://evil.enablebanking.com/ais/start","https://tilisy.enablebanking.com:444/ais/start","https://evil@tilisy.enablebanking.com/ais/start","https://auth.enablebanking.com@evil.example/ais/start","javascript:alert(1)","/ais/start",null]){
+   providerAuthUrl=raw;const refused=await connect();assert.equal(refused.status,502);assert.deepEqual(await refused.json(),{error:"Lien d’autorisation inattendu."});assert.equal(store.has("state:"+authState),false);
+  }
+ }finally{providerAuthUrl="https://auth.enablebanking.com/ais/start?sessionid=fake"}
 });
