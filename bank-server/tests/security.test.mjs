@@ -57,6 +57,14 @@ test("reject forged signatures, algorithm confusion, wrong issuer/audience/email
    assert.equal((await call("/api/status",{jwt:bad})).status,401)
  }
 });
+test("sandbox JWT diagnostics are coarse, deterministic and reveal no configuration or token",async()=>{
+ const forged=token().split(".");forged[2]=Buffer.from("fake").toString("base64url");
+ for(const [jwt,code] of [[null,"TOKEN"],[token({aud:["wrong-aud"]}),"AUD"],[token({email:"other@example.test"}),"OWNER"],[token({iss:"https://wrong.example"}),"ISSUER"],[token({exp:now()-1}),"TIME"],[forged.join("."),"SIGNATURE"]]){
+   const r=await call("/api/security-status",{jwt});assert.equal(r.status,401);
+   const body=await r.json();assert.ok(body.error.endsWith("["+code+"]"));assert.doesNotMatch(body.error,/other@example|wrong-aud|wrong.example|test-audience|owner@example/);
+ }
+ const prod=await worker.fetch(new Request(ORIGIN+"/api/security-status"),{...env,BANK_MODE:"PRODUCTION"});assert.equal(prod.status,401);assert.doesNotMatch((await prod.json()).error,/\[TOKEN\]/);
+});
 test("reject preview/alternate hostname and missing configuration",async()=>{
  assert.equal((await call("/",{host:"https://preview-joy-bank.test.workers.dev"})).status,403);
  assert.equal((await worker.fetch(new Request(ORIGIN+"/"),{...env,OWNER_EMAIL:""})).status,401)
