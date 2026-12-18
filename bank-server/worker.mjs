@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey, sign } from "node:crypto";
 
-import { verifyAccess } from "./access.mjs";
+import { verifyAccess, verifyNativeAccess } from "./access.mjs";
 
 const API = "https://api.enablebanking.com";
 const MAX_DAYS = 90;
@@ -82,11 +82,17 @@ const SEC_HEADERS={
 };
 function secured(res){const headers=new Headers(res.headers);for(const [k,v] of Object.entries(SEC_HEADERS))headers.set(k,v);return new Response(res.body,{status:res.status,headers});}
 export default {
-  async fetch(request,env){
+  async fetch(request,env,ctx){
     try{
       const u=new URL(request.url);
       if(!env.APP_ORIGIN||new URL(env.APP_ORIGIN).origin!==env.APP_ORIGIN||u.origin!==env.APP_ORIGIN||u.protocol!=="https:")throw new Fail(403,"Adresse privée non autorisée ou non configurée.");
-      if(!await verifyAccess(request,env))throw new Fail(401,"Accès privé requis. Vérifie la configuration Cloudflare Access.");
+      const native=await verifyNativeAccess(env,ctx);
+      if(native!==null&&native!=="OK"){
+        // Coarse diagnostics only for an already Access-authenticated sandbox
+        // invocation; never return claims, email, token or configuration values.
+        throw new Fail(401,"Accès privé requis. Vérifie la configuration Cloudflare Access. ["+native+"]");
+      }
+      if(native===null&&!await verifyAccess(request,env))throw new Fail(401,"Accès privé requis. Vérifie la configuration Cloudflare Access.");
       if(u.pathname==="/api/security-status"&&request.method==="GET")return secured(json({ok:true}));
       if(ROUTES.has(u.pathname)){
         if(request.method!==ROUTES.get(u.pathname))throw new Fail(405,"Méthode interdite.");
