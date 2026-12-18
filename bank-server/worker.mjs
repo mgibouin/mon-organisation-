@@ -12,6 +12,16 @@ class Fail extends Error { constructor(status, message){super(message);this.stat
 const json = (body,status=200) => Response.json(body,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"}});
 const redirect = url => new Response(null,{status:303,headers:{Location:url,"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});
 function joyReturn(env, result){const url=new URL("/",env.APP_ORIGIN);url.hash="joy-bank="+result;return redirect(url.href);}
+// The provider documents the legacy tilisy origin during its migration to auth.enablebanking.com.
+function authorizedConsentUrl(raw,mode){
+  if(typeof raw!=="string")return null;
+  try{
+    const url=new URL(raw);
+    const allowed=["https://auth.enablebanking.com","https://enablebanking.com"];
+    if(mode==="SANDBOX")allowed.push("https://tilisy.enablebanking.com");
+    return allowed.includes(url.origin)&&!url.username&&!url.password?url:null;
+  }catch{return null;}
+}
 function verifyConfig(env){
   if(!env.ENABLE_APP_ID || !env.ENABLE_PRIVATE_KEY)throw new Fail(503,"Serveur bancaire non configuré.");
   if(!/^[a-f0-9-]{36}$/i.test(env.ENABLE_APP_ID))throw new Fail(503,"Configuration bancaire invalide.");
@@ -162,9 +172,10 @@ export class BankState {
         const until=new Date(Date.now()+seconds*1000-60000).toISOString();
         const state=crypto.randomUUID();
         const result=await requestApi(env,"/auth",{method:"POST",body:{access:{valid_until:until},aspsp:{name:bank.name,country:"FR"},state,redirect_url:env.APP_ORIGIN+"/api/callback",psu_type:"personal",language:"fr"},request});
-        if(new URL(result.url).protocol!=="https:"||!["auth.enablebanking.com","enablebanking.com"].includes(new URL(result.url).hostname))throw new Fail(502,"Lien d’autorisation inattendu.");
+        const url=authorizedConsentUrl(result.url,env.BANK_MODE);
+        if(!url)throw new Fail(502,"Lien d’autorisation inattendu.");
         await this.storage.put("state:"+state,{bank:bank.name,expires:Date.now()+15*60*1000,until});
-        return json({url:result.url});
+        return json({url:url.href});
       }
       const connections=[...(await this.storage.list({prefix:"connection:"})).entries()];
       if(u.pathname==="/api/status"&&request.method==="GET"){
