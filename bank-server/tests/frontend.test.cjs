@@ -1,0 +1,64 @@
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const vm=require("node:vm");
+const fs=require("node:fs");
+const path=require("node:path");
+const dir=path.join(__dirname,"..","src-public");
+const bank=fs.readFileSync(path.join(dir,"bank-sync.js"),"utf8").split("document.addEventListener('click'")[0];
+const joy=fs.readFileSync(path.join(dir,"joy.js"),"utf8").split("document.addEventListener('click'")[0];
+function run(code){
+ const c=vm.createContext({localStorage:{getItem:()=>null,setItem:()=>{}},document:{querySelector:()=>({close(){},textContent:""})},console,URL,Blob,TextEncoder,FormData,crypto:globalThis.crypto});
+ vm.runInContext(bank+"\n"+joy+"\n render=()=>{}; save=()=>{}; toast=()=>{}; dialog=(title,body)=>{globalThis.dialogOutput=body};\n"+code,c);
+ return JSON.parse(JSON.stringify(c.result));
+}
+const fixture=`
+const t=(n,title,amount,detail='',mcc='')=>({id:'bank-'+String(n).padStart(64,'0'),direction:'debit',date:today(),title,amount,detail,mcc});
+const input=[t(1,'Lidl',1234,'Courses','5411'),t(2,'Lidl',1500,'Courses','5411'),t(2,'Lidl',1500,'Courses','5411'),t(3,'Virement vers livret',7000,'Virement interne'),t(4,'<img src=x onerror="window.pwned=1">',199)];
+state.transactions.push({id:'manual',title:'Courses saisies',type:'expense',amount:1234,date:today(),category:'Courses',note:'',goalId:'',status:'done'});
+const result1=bankImport(input,'Banque fictive');
+`;
+test("normalized bank data deduplicates and queues manual matches and internal transfers",()=>{
+ const r=run(fixture+`globalThis.result={result1,count:state.transactions.length,reviews:Object.keys(bankData().review).length,amount:totals(getRows(currentMonth()),true).expense};`);
+ assert.deepEqual(r.result1,{imported:2,reviews:2});assert.equal(r.count,3);assert.equal(r.reviews,2);assert.equal(r.amount,2933);
+});
+test("HTML potentially supplied by bank is escaped rather than added as executable markup",()=>{
+ const r=run(fixture+`globalThis.result={html:txTable(getRows(currentMonth())),bankHTML:bankCard()};`);
+ assert(!r.html.includes('<img src=x'));assert.match(r.html,/&lt;img src=x onerror=&quot;window.pwned=1&quot;&gt;/);
+ assert(!r.html.includes('onerror="window.pwned=1"'));
+});
+test("match an existing operation and ignore a transfer without creating a duplicate, reimport remains idempotent",()=>{
+ const r=run(fixture+`bankReview();onSubmit({get:k=>({decision:'match:manual',type:'expense',category:'Courses'})[k]});onSubmit({get:k=>({decision:'ignore',type:'expense',category:'Courses'})[k]});const repeat=bankImport(input,'Banque fictive');globalThis.result={count:state.transactions.length,matched:state.transactions.find(x=>x.id==='manual').bankId,seen:Object.keys(bankData().seen).length,reviews:Object.keys(bankData().review).length,repeat};`);
+ assert.equal(r.count,3);assert.equal(r.matched,'bank-'+String(1).padStart(64,'0'));assert.equal(r.seen,4);assert.equal(r.reviews,0);assert.deepEqual(r.repeat,{imported:0,reviews:0})
+});
+test("category editing teaches merchant rule; next transaction is categorized automatically",()=>{
+ const r=run(fixture+`const row=state.transactions.find(x=>x.id===input[1].id);const next={...row,category:'Courses maison'};bankLearn(row,next);saveOccurrence(row,next,'one');bankImport([t(5,'Lidl',1600,'Courses','5411')],'Banque fictive');globalThis.result=state.transactions.find(x=>x.id===t(5,'',1).id);`);
+ assert.equal(r.category,"Courses maison");
+});
+test("untrusted backup banking metadata rejected; learned key prototype pollution rejected",()=>{
+ const r=run(`const bad={...fresh(),bank:{seen:{'__proto__':false,unsafe:true}}};const good=fresh();good.bank={seen:{['bank-'+'a'.repeat(64)]:true},review:{},learned:{},balances:{}};bankLearn({bankMerchant:'__proto__',bankId:'bank-'+'a'.repeat(64)},{type:'expense',category:'x'});globalThis.result={bad:validBackup(bad),good:validBackup(good),polluted:Object.prototype.category||null};`);
+ assert.equal(r.bad,false);assert.equal(r.good,true);assert.equal(r.polluted,null)
+});
+test("bank savings balances are separate from manually tracked goals and escaped",()=>{
+ const r=run(`bankData().balances['a'.repeat(64)]={name:'<script>bad</script>',bank:'Banque fictive',amount:100000,kind:'CLBD',at:today()};globalThis.result={html:bankBalancesCard(),goals:state.goals.length};`);
+ assert.match(r.html,/&lt;script&gt;bad&lt;\/script&gt;/);assert.equal(r.goals,0)
+});
+test("custom categories persist, change historical rows and limits, reject collisions and unsafe names",()=>{
+ const r=run(`state.transactions=[{id:'one',type:'expense',title:'Café',category:'Café',amount:450,date:'2026-12-01',status:'done',note:'',goalId:''}];state.limits={'Café':2000};const ok=saveCategory('expense','Café','#123456','Café');const renamed=saveCategory('expense','Pause café','#993377','Café');const unique=saveCategory('expense','courses','#000000'),bad=saveCategory('expense','__proto__','#000000');globalThis.result={ok,renamed,unique,bad,category:state.transactions[0].category,limit:state.limits['Pause café'],color:categoryColor('expense','Pause café'),inUse:categoryInUse('expense','Pause café'),valid:validBackup(state),html:categoryPage()};`);
+ assert.equal(r.ok,true);assert.equal(r.renamed,true);assert.equal(r.unique,false);assert.equal(r.bad,false);assert.equal(r.category,'Pause café');assert.equal(r.limit,2000);assert.equal(r.color,'#993377');assert.equal(r.inUse,true);assert.equal(r.valid,true);assert.match(r.html,/Pause café/)
+});
+test("PEG marginal tiers, cap, earlier personal deposits and year reset",()=>{
+ const r=run(`state.goals=[{id:'peg',title:'PEG',group:'la-poste',target:0,initial:0}];state.pegYears={'2026':{...pegConfig('2026'),prior:35000}};const put=(id,date,amount,status='done')=>state.transactions.push({id,date,amount,status,type:'saving',title:'PEG',category:'PEG',goalId:'peg',note:''});put('a','2026-12-10',10000);put('b','2026-12-11',10000,'planned');put('c','2027-01-10',5000);const c=pegConfig('2026'),v=pegBreakdown('2027-01');globalThis.result={gross:[pegGross(c,40000),pegGross(c,80000),pegGross(c,920000),pegGross(c,2000000)],v,balance:goalBalance('peg','2027-01'),valid:validBackup(state)};`);
+ assert.deepEqual(r.gross,[14000,24000,150000,150000]);assert.equal(r.v.years['2026'].gross,3000);assert.equal(r.v.years['2026'].net,2709);assert.equal(r.v.years['2027'].gross,1750);assert.equal(r.v.years['2027'].net,1580);assert.equal(r.balance,19289);assert.equal(r.valid,true)
+});
+test("manual balance snapshots do not double count earlier contributions or match",()=>{
+ const r=run(`state.goals=[{id:'peg',title:'PEG',group:'la-poste',target:0,initial:10000,snapshot:{date:'2026-12-15',amount:38000}}];state.transactions=[{id:'a',title:'PEG',type:'saving',amount:7000,date:'2026-12-01',status:'done',category:'PEG',goalId:'peg',note:''}];globalThis.result={balance:goalBalance('peg','2026-12'),previous:goalBalance('peg','2026-11'),totals:totals(getRows('2026-12'),true),valid:validBackup(state),html:savingsPage()};`);
+ assert.equal(r.balance,38000);assert.equal(r.previous,10000);assert.equal(r.totals.saving,7000);assert.equal(r.valid,true);assert.match(r.html,/Solde saisi/);assert.match(r.html,/Mon abondement PEG/)
+});
+test("untrusted custom color and PEG tier configuration rejected",()=>{
+ const r=run(`const a={...fresh(),categories:[{type:'expense',name:'Courses',color:'red;position:fixed'}]},b={...fresh(),pegYears:{'2026':{...pegConfig('2026'),tiers:[{upTo:40000,rate:35},{upTo:30000,rate:25},{upTo:920000,rate:15}]}}};globalThis.result={a:validBackup(a),b:validBackup(b),old:validBackup(fresh())};`);assert.equal(r.a,false);assert.equal(r.b,false);assert.equal(r.old,true)
+});
+
+test("consent navigation uses exact provider HTTPS origins and rejects arbitrary URLs",()=>{
+ const r=run(`globalThis.result=["https://auth.enablebanking.com/ais/start","https://tilisy.enablebanking.com/ais/start","https://enablebanking.com/ais/start","https://tilisy-sandbox.enablebanking.com/ais/start","https://tilisy-sandbox.enablebanking.com.evil.example/ais/start","https://tilisy.enablebanking.com.evil.example/ais/start","https://evil.enablebanking.com/ais/start","http://tilisy.enablebanking.com/ais/start","https://tilisy.enablebanking.com:444/ais/start","https://evil@tilisy.enablebanking.com/ais/start","javascript:alert(1)",null].map(x=>!!consentUrl(x));`);
+ assert.deepEqual(r,[true,true,true,true,false,false,false,false,false,false,false,false]);
+});
