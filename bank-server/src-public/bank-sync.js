@@ -89,7 +89,7 @@ function bankCard(){
   if(bankBlocked)return '<section class="card" style="margin-bottom:16px"><h2>Mes comptes bancaires</h2><p class="hint">Espace privé en préparation · connexion bancaire réelle désactivée. Ne saisis aucune donnée réelle pour ces tests.</p></section>';
   const b=bankData(),pending=Object.keys(b.review).length;
   const status=(bankMode==='SANDBOX'?'Mode test · données fictives · ':'')+(bankBusy?'Synchronisation en cours…':b.lastSync?'Dernier import : '+new Date(b.lastSync).toLocaleString('fr-FR'):'Connexion en lecture seule · accès privé');
-  return '<section class="card" style="margin-bottom:16px"><div class="card-head" style="flex-wrap:wrap;margin-bottom:8px"><div><h2>Mes comptes bancaires</h2><p>'+h(status)+'</p></div><div class="row-actions" style="flex-wrap:wrap">'+button('Gérer les comptes','bank-setup','secondary small')+(b.primary||bankReady?button('Actualiser','bank-sync','secondary small'):'')+'</div></div>'+(bankMessage?'<p class="hint" role="status">'+h(bankMessage)+'</p>':'')+(pending?'<div style="margin-top:10px">'+button(pending+' opération'+(pending>1?'s':'')+' à vérifier','bank-review','secondary small')+'</div>':'')+'</section>';
+  return '<section class="card" style="margin-bottom:16px"><div class="card-head" style="flex-wrap:wrap;margin-bottom:8px"><div><h2>Mes comptes bancaires</h2><p>'+h(status)+'</p></div><div class="row-actions" style="flex-wrap:wrap">'+button('Gérer les comptes','bank-setup','secondary small')+(b.primary||bankReady?button('Actualiser','bank-sync','secondary small'):'')+'</div></div>'+(bankMessage?'<p class="hint" role="status">'+h(bankMessage)+'</p>':'')+(pending?'<div style="margin-top:10px">'+button(pending+' opération'+(pending>1?'s':'')+' à vérifier','bank-review','secondary small')+'</div>':'')+(typeof cloudBadge==='function'?cloudBadge():'')+'</section>';
 }
 function bankBalancesCard(){
   const b=bankData(),entries=Object.values(b.balances);
@@ -151,6 +151,7 @@ async function bankDisconnect(bank){
 function bankLock(){return vaultLock(true)}
 async function bankSync(force=false){
   if(bankBusy||!vaultIsOpen())return;
+  if(!force&&typeof cloudChecked!=='undefined'&&(!cloudChecked||cloudConflict||cloudBusy||(cloudRemoteAvailable&&!cloudMeta())))return;
   if(state.demo){if(force)toast('Efface d’abord les données fictives de démonstration.',true);return;}
   const b0=bankData();
   if(!force&&(!b0.primary||!b0.from||Date.now()-Date.parse(b0.lastAttempt||b0.lastSync||'1970-01-01')<6*3600000))return;
