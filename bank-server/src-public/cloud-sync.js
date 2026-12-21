@@ -90,18 +90,36 @@ async function cloudManage(){
       });return;
     }
     dialog('Récupérer le coffre synchronisé',
-      '<p>La copie en ligne remplacera les données sur cet appareil uniquement. La version locale actuelle sera conservée dans une sauvegarde chiffrée, accessible dans les réglages.</p><div class="field"><label for="cloud-phrase">Phrase secrète du coffre de référence</label><input id="cloud-phrase" name="phrase" type="password" maxlength="256" autocomplete="current-password" required></div>','Récupérer');
+      '<p>La copie en ligne remplacera les données sur cet appareil uniquement. La version locale actuelle sera conservée dans une sauvegarde chiffrée, accessible dans les réglages.</p><div class="field"><label for="cloud-phrase">Phrase secrète du coffre de référence</label><input id="cloud-phrase" name="phrase" type="password" maxlength="256" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required></div>','Récupérer');
     onSubmit=async fd=>{
       if(cloudBusy||!vaultIsOpen())return;
       cloudBusy=true;const ep=vaultEpoch;let secret=String(fd.get('phrase')||'');
-      $('#cloud-phrase').value='';
+      const input=$('#cloud-phrase');input.value='';
+      let stage='local';
       try{
         const original=JSON.stringify(state);await vault.write(state);const raw=vault.snapshot();
+        stage='network';
         const latest=await cloudRequest();
+        stage='changed';
         if(latest.revision!==remote.revision||latest.envelope!==remote.envelope)throw Error('La copie en ligne a changé, réessaie.');
-        const next=await vault.receive(latest.envelope,validBackup,raw,()=>cloudGuard(ep,original,true),secret);
+        stage='open';
+        if(!cloudGuard(ep,original,true)||!input.isConnected||!$('#dialog').open)throw Error('Données locales modifiées');
+        const next=await vault.receive(latest.envelope,validBackup,raw,()=>cloudGuard(ep,original,true)&&input.isConnected&&$('#dialog').open,secret);
+        stage='link';
         state=next;await cloudMark(latest.revision,latest.envelope);cloudConflict=false;cloudNotice('À jour');$('#dialog').close();render();toast('Appareil synchronisé');
-      }catch{if(vaultIsOpen()&&ep===vaultEpoch)err('Récupération impossible : vérifie la phrase du coffre de référence. Tes données locales sont conservées.')}
+      }catch(e){
+        if(!vaultIsOpen()||ep!==vaultEpoch||!input.isConnected)return;
+        if(stage==='link'){cloudDetach();$('#dialog').close();render();toast('Coffre récupéré mais synchronisation interrompue. Vérifie le stockage.',true);return}
+        let message={local:'Enregistrement local impossible. Vérifie le stockage.',network:'Connexion au coffre indisponible. Recharge Joy et vérifie ta session privée.',changed:'La copie en ligne a changé. Ferme cette fenêtre et recommence.',open:'Ouverture impossible. Vérifie la copie du coffre de référence.'}[stage];
+        if(e.name==='QuotaExceededError')message='Espace insuffisant pour conserver les deux copies sur cet appareil.';
+        else if(stage==='open'){
+          if(e.name==='OperationError')message='Déchiffrement impossible. Vérifie la phrase de Chrome et le remplissage automatique. La copie peut aussi être altérée.';
+          else if(e.message==='Sauvegarde distante invalide')message='Phrase acceptée. Le contenu de la sauvegarde est incompatible avec Joy.';
+          else if(e.message==='Données locales modifiées')message='Une modification est en cours. Ferme cette fenêtre et réessaie après la synchronisation.';
+          else if(e.message.startsWith('Exporte la sauvegarde'))message='Une copie locale précédente est déjà conservée. Exporte-la depuis les réglages avant de continuer.';
+        }
+        err(message+' Tes données locales sont conservées.');
+      }
       finally{secret='';cloudBusy=false}
     };
   }catch{toast('Synchronisation indisponible. Tes données sont conservées.',true)}
