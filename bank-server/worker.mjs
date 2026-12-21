@@ -62,10 +62,10 @@ async function requestApi(env,path,{method="GET",body,request,notFoundOk=false}=
   }
   const raw=await res.text();return raw?JSON.parse(raw):{};
 }
-async function bodyOf(request){
-  if(Number(request.headers.get("Content-Length")||0)>16000)throw new Fail(413,"Requête trop grande.");
+async function bodyOf(request,limit=16000){
+  if(Number(request.headers.get("Content-Length")||0)>limit)throw new Fail(413,"Requête trop grande.");
   const reader=request.body?.getReader(),decoder=new TextDecoder();let size=0,raw="";
-  if(reader)for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>16000){await reader.cancel();throw new Fail(413,"Requête trop grande.");}raw+=decoder.decode(value,{stream:true});}
+  if(reader)for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw new Fail(413,"Requête trop grande.");}raw+=decoder.decode(value,{stream:true});}
   raw+=decoder.decode();
   try{const parsed=JSON.parse(raw||"{}");if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw Error();return parsed}catch{throw new Fail(400,"Requête invalide.");}
 }
@@ -92,7 +92,17 @@ function asAccount(a,bank){
 }
 function publicAccount({uid,...a}){return a}
 const ROUTES=new Map([["/api/banks","GET"],["/api/connect","POST"],["/api/status","GET"],["/api/sync","POST"],["/api/disconnect","POST"],["/api/callback","GET"]]);
-const ASSET_PATHS=new Set(["/","/index.html","/joy.js","/bank-sync.js","/vault.js","/manifest.webmanifest","/joy-icon.svg","/joy-app-192-v3.png","/joy-app-512-v3.png","/joy-favicon-v3.png","/apple-touch-icon-joy-v3.png"]);
+const VAULT_LIMIT=1024*1024;
+const VAULT_KEY="cloud:vault:v1";
+// Accept only the bounded encrypted envelope format, never arbitrary plaintext fields.
+function encryptedEnvelope(raw){
+  if(typeof raw!=="string"||raw.length>VAULT_LIMIT)return false;
+  try{const v=JSON.parse(raw);if(!v||Object.keys(v).sort().join(",")!=="cipher,data,format,iterations,iv,kdf,salt,version"||v.format!=="joy-vault"||v.version!==1||v.kdf!=="PBKDF2-SHA256"||v.iterations!==600000||v.cipher!=="AES-256-GCM")return false;
+    const b64=(x,n,min=n)=>typeof x==="string"&&x.length<=Math.ceil(n/3)*4&&x.length%4===0&&/^[A-Za-z0-9+/]*={0,2}$/.test(x)&&Buffer.from(x,"base64").length>=min&&Buffer.from(x,"base64").length<=n&&Buffer.from(x,"base64").toString("base64")===x;
+    return b64(v.salt,16)&&b64(v.iv,12)&&b64(v.data,VAULT_LIMIT,16);
+  }catch{return false}
+}
+const ASSET_PATHS=new Set(["/","/index.html","/joy.js","/bank-sync.js","/vault.js","/cloud-sync.js","/manifest.webmanifest","/joy-icon.svg","/joy-app-192-v3.png","/joy-app-512-v3.png","/joy-favicon-v3.png","/apple-touch-icon-joy-v3.png"]);
 const SEC_HEADERS={
   "Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY",
   "Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=(), payment=()",
@@ -113,6 +123,12 @@ export default {
         throw new Fail(401,"Accès privé requis. Vérifie la configuration Cloudflare Access."+diagnostic);
       }
       if(u.pathname==="/api/security-status"&&request.method==="GET")return secured(json({ok:true,...(env.BANK_MODE==="PRODUCTION"?{mode:"PRODUCTION",bankBlocked:env.ALLOW_LIVE_BANKING!=="YES_AFTER_REVIEW"}:{})}));
+      if(u.pathname==="/api/vault"){
+        if(!["GET","POST"].includes(request.method))throw new Fail(405,"Méthode interdite.");
+        if(request.method==="POST"&&(request.headers.get("Origin")!==env.APP_ORIGIN||request.headers.get("Sec-Fetch-Site")==="cross-site"||!/^application\/json(?:;|$)/i.test(request.headers.get("Content-Type")||"")))throw new Fail(403,"Requête d’origine non autorisée.");
+        if(!["PRODUCTION","SANDBOX"].includes(env.BANK_MODE))throw new Fail(503,"Espace privé non configuré.");
+        return secured(await env.BANK_STATE.get(env.BANK_STATE.idFromName("personal-joy-v1")).fetch(request));
+      }
       if(ROUTES.has(u.pathname)){
         if(request.method!==ROUTES.get(u.pathname))throw new Fail(405,"Méthode interdite.");
         if(request.method==="POST"&&(request.headers.get("Origin")!==env.APP_ORIGIN||request.headers.get("Sec-Fetch-Site")==="cross-site"||!/^application\/json(?:;|$)/i.test(request.headers.get("Content-Type")||"")))throw new Fail(403,"Requête d’origine non autorisée.");
@@ -139,6 +155,19 @@ export class BankState {
   async fetch(request){
     const env=this.env,u=new URL(request.url);
     try{
+      if(u.pathname==="/api/vault"){
+        if(request.method==="GET")return json((await this.storage.get(VAULT_KEY))||{revision:0,envelope:null});
+        if(request.method!=="POST")throw new Fail(405,"Méthode interdite.");
+        const b=await bodyOf(request,VAULT_LIMIT+4096);
+        if(Object.keys(b).sort().join(",")!=="envelope,revision"||!Number.isSafeInteger(b.revision)||b.revision<0||(b.envelope===null?b.revision===0:!encryptedEnvelope(b.envelope)))throw new Fail(400,"Sauvegarde chiffrée invalide.");
+        const result=await this.storage.transaction(async tx=>{
+          const old=await tx.get(VAULT_KEY);
+          if((old?.revision||0)!==b.revision||(b.envelope===null&&!old?.envelope))return null;
+          const next={revision:b.revision+1,envelope:b.envelope};
+          await tx.put(VAULT_KEY,next);return {revision:next.revision};
+        });
+        return result?json(result):json({error:"Une autre version existe. Aucune donnée remplacée."},409);
+      }
       await this.checkProvider(request);
       if(u.pathname==="/api/callback"&&request.method==="GET"){
         // Only a state generated by an authenticated /connect call can authorize a session.
