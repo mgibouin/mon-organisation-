@@ -58,3 +58,21 @@ test('UI stays locked until private session and phrase succeed; migration, savin
  const raw=mem.getItem(Vault.KEY);assert.doesNotMatch(raw,/tâche|alpha bravo/);assert.equal((await Vault.decryptBackup(raw,password)).tasks.length,2);
  await vm.runInContext('vaultLock()',c);assert.equal(node('#joy-app').hidden,true);assert.equal(vm.runInContext('state.tasks.length',c),0);assert.equal(vm.runInContext('vault.isOpen()',c),false);assert.equal(rel,1);assert.equal(mem.getItem(Vault.LEGACY),null);
 });
+
+test('device adoption uses remote key, retains local encrypted archive, refuses wrong phrase and unchanged snapshots stay unchanged',async()=>{
+ const a=fixture(),b=fixture(),va=Vault.store(a),vb=Vault.store(b);
+ await va.initialize(password,valid,()=>record);
+ await vb.initialize("another local phrase alpha beta",valid,empty);
+ const rawA=va.snapshot(),rawB=vb.snapshot();
+ await va.write(record);assert.equal(va.snapshot(),rawA);
+ await assert.rejects(vb.receive(rawA,valid,rawB,()=>true,"invalid password"));
+ assert.equal(vb.snapshot(),rawB);assert.equal(b.getItem("joy-vault-before-sync"),null);
+ assert.deepEqual(await vb.receive(rawA,valid,rawB,()=>true,password),record);
+ assert.equal(b.getItem("joy-vault-before-sync"),rawB);
+ await va.write({version:1,budget:["after"]});
+ const newer=va.snapshot();
+ await assert.rejects(vb.receive(newer,valid,rawA,()=>false));
+ assert.equal(vb.snapshot(),rawA);
+ assert.deepEqual(await vb.receive(newer,valid,rawA,()=>true),{version:1,budget:["after"]});
+ vb.close();await assert.rejects(vb.unlock("another local phrase alpha beta",valid));assert.deepEqual(await vb.unlock(password,valid),{version:1,budget:["after"]});
+});
