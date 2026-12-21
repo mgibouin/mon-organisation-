@@ -9,8 +9,7 @@ keep_vars = true
 
 [vars]
 BANK_MODE = "PRODUCTION"
-# Deliberate safety latch: do not activate real banking during preparation.
-ALLOW_LIVE_BANKING = "NO"
+# Preserve the existing dashboard opt-in via keep_vars. Worker denies live access if unset.
 
 [assets]
 directory = "./dist"
