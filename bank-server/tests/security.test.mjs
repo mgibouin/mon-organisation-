@@ -235,3 +235,26 @@ test("live consent accepts only one identified EUR current account, refuses addi
   assert.equal(status.connections.length,1);assert.equal(status.connections[0].accounts.length,1);
  }finally{testProduction=false;testAccounts=null;testSessionId=null}
 });
+
+test("encrypted device sync is owner-only, independent of bank, validates shape and uses compare-and-swap",async()=>{
+ const before=providerCalls.length;
+ const endpoint="/api/vault";
+ assert.equal((await call(endpoint,{jwt:null})).status,401);
+ assert.equal((await call(endpoint,{jwt:token({email:"other@example.test"})})).status,401);
+ assert.equal((await call(endpoint,{method:"POST",origin:"https://other.example",body:{}})).status,403);
+ assert.equal((await call(endpoint,{method:"POST",contentType:"text/plain",body:{}})).status,403);
+ assert.deepEqual(await (await call(endpoint)).json(),{revision:0,envelope:null});
+ const envelope=JSON.stringify({format:"joy-vault",version:1,kdf:"PBKDF2-SHA256",iterations:600000,cipher:"AES-256-GCM",salt:Buffer.alloc(16,3).toString("base64"),iv:Buffer.alloc(12,4).toString("base64"),data:Buffer.alloc(48,5).toString("base64")});
+ for(const body of [{revision:0,envelope:"plain text"},{revision:0,envelope:JSON.stringify({...JSON.parse(envelope),note:"plaintext"})},{revision:0,envelope:JSON.stringify({...JSON.parse(envelope),iterations:10})},{revision:0,envelope:"x".repeat(1024*1024+1)}]){
+  assert([400,413].includes((await call(endpoint,{method:"POST",body})).status));
+ }
+ const result=await call(endpoint,{method:"POST",body:{revision:0,envelope}});assert.equal(result.status,200);assert.deepEqual(await result.json(),{revision:1});
+ assert.equal((await call(endpoint,{method:"POST",body:{revision:0,envelope}})).status,409);
+ const received=await call(endpoint);assert.equal(received.headers.get("Cache-Control"),"no-store, private");assert.deepEqual(await received.json(),{revision:1,envelope});
+ assert.equal((await call(endpoint,{method:"POST",body:{revision:1,envelope}})).status,200);
+ assert.equal((await call(endpoint,{method:"POST",body:{revision:2,envelope:null}})).status,200);
+ assert.deepEqual(await (await call(endpoint)).json(),{revision:3,envelope:null});
+ assert.equal((await call(endpoint,{method:"POST",body:{revision:2,envelope}})).status,409);
+ assert.equal((await call(endpoint,{method:"POST",body:{revision:3,envelope}})).status,200);
+ assert.equal(providerCalls.length,before);
+});
