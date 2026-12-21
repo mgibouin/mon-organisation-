@@ -38,7 +38,7 @@ const JoyVault=(()=>{
   }
   async function decryptBackup(raw,password){const parsed=parse(raw);return JSON.parse(await openWithKey(parsed,await derive(password,parsed.salt)))}
   function store(storage,exclusive=fn=>fn()){
-    let key=null,salt=null,current=null,queue=Promise.resolve(),pending=0;
+    let key=null,salt=null,current=null,currentPlain=null,queue=Promise.resolve(),pending=0;
     async function initialize(password,valid,empty){
       if(key)throw Error('Coffre déjà ouvert');
       if(typeof password!=='string'||password.length<16||password.length>256)throw Error('Choisis une phrase secrète de 16 caractères minimum.');
@@ -56,7 +56,7 @@ const JoyVault=(()=>{
         // Never remove existing data before encrypted migration is verified.
         if(legacy!==null)storage.removeItem(LEGACY);
         if(storage.getItem(LEGACY)!==null)throw Error('Anciennes données non supprimées. Ferme les autres onglets Joy.');
-        key=nextKey;salt=nextSalt;current=raw;return initial;
+        key=nextKey;salt=nextSalt;current=raw;currentPlain=plaintext;return initial;
       });
     }
     async function unlock(password,valid){
@@ -69,7 +69,7 @@ const JoyVault=(()=>{
         // Safely finish an interrupted migration, but never silently overwrite divergent legacy data.
         if(legacy!==null){if(JSON.stringify(JSON.parse(legacy))!==JSON.stringify(value))throw Error('Anciennes données différentes : ferme les autres onglets Joy.');storage.removeItem(LEGACY);}
         if(storage.getItem(LEGACY)!==null)throw Error('Anciennes données non supprimées');
-        key=nextKey;salt=parsed.salt;current=raw;return value;
+        key=nextKey;salt=parsed.salt;current=raw;currentPlain=plaintext;return value;
       });
     }
     function write(value){
@@ -77,16 +77,40 @@ const JoyVault=(()=>{
       const plaintext=JSON.stringify(value);pending++;
       const task=queue.then(()=>exclusive(async()=>{
         if(!key||storage.getItem(KEY)!==current||storage.getItem(LEGACY)!==null)throw Error('Coffre modifié dans un autre onglet. Ferme les autres onglets.');
+        if(plaintext===currentPlain)return true;
         const raw=await seal(plaintext,key,salt);
         if(storage.getItem(KEY)!==current||storage.getItem(LEGACY)!==null)throw Error('Coffre modifié dans un autre onglet.');
         storage.setItem(KEY,raw);
         if(storage.getItem(KEY)!==raw)throw Error('Enregistrement impossible');
-        current=raw;return true;
+        current=raw;currentPlain=plaintext;return true;
       }));
       queue=task.catch(()=>{});return task.finally(()=>pending--);
     }
     async function backup(value){if(!key)throw Error('Coffre verrouillé');return seal(JSON.stringify(value),key,salt)}
-    return {initialize,unlock,write,backup,flush:()=>queue,isOpen:()=>key!==null,pending:()=>pending,close:()=>{key=null;salt=null;current=null}};
+    // A snapshot is the already-persisted ciphertext, not a new random encryption.
+    function snapshot(){if(!key||storage.getItem(KEY)!==current||storage.getItem(LEGACY)!==null)throw Error('Coffre modifié');return current}
+    async function receive(raw,valid,expected,guard,password){
+      return exclusive(async()=>{
+        if(!key||pending||snapshot()!==expected||!guard())throw Error('Données locales modifiées');
+        const parsed=parse(raw),adopt=password!==undefined;
+        if(!adopt&&parsed.saltText!==encode(salt))throw Error('Coffre distant différent');
+        const nextKey=adopt?await derive(password,parsed.salt):key;
+        const plaintext=await openWithKey(parsed,nextKey),value=JSON.parse(plaintext);
+        if(!valid(value))throw Error('Sauvegarde distante invalide');
+        if(!key||pending||snapshot()!==expected||!guard())throw Error('Données locales modifiées');
+        if(adopt&&current!==raw){
+          const archive='joy-vault-before-sync';
+          const existing=storage.getItem(archive);
+          if(existing!==null&&existing!==current)throw Error('Exporte la sauvegarde locale précédente avant une nouvelle récupération');
+          storage.setItem(archive,current);
+          if(storage.getItem(archive)!==current)throw Error('Sauvegarde locale impossible');
+        }
+        storage.setItem(KEY,raw);
+        if(storage.getItem(KEY)!==raw)throw Error('Enregistrement impossible');
+        current=raw;currentPlain=plaintext;key=nextKey;salt=parsed.salt;return value;
+      });
+    }
+    return {initialize,unlock,write,backup,snapshot,receive,flush:()=>queue,isOpen:()=>key!==null,pending:()=>pending,close:()=>{key=null;salt=null;current=null;currentPlain=null}};
   }
   return {KEY,LEGACY,store,decryptBackup,isEnvelope:v=>v&&v.format==='joy-vault',MAX};
 })();
