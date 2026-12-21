@@ -47,7 +47,7 @@ function vaultScreen(){
  $('#vault-submit').textContent=exists?'Déverrouiller':'Créer le coffre-fort';
  $('#vault-help').textContent=exists?'La phrase secrète reste sur cet appareil. Elle est nécessaire aussi pour restaurer une sauvegarde chiffrée.':'Choisis au moins 16 caractères, idéalement plusieurs mots aléatoires. Ne réutilise pas tes identifiants bancaires. Si tu oublies cette phrase, aucune réinitialisation ne permettra de récupérer les données.';
 }
-async function vaultFailureMessage(err,secret){
+async function vaultFailureMessage(err,secret,original){
  const kept=' Aucune donnée n’a été effacée.';
  if(err.message==='Contenu du coffre invalide')return 'Phrase reconnue. Joy a déchiffré le coffre local mais ne reconnaît pas le format des données.'+kept;
  if(err.message?.startsWith('Coffre modifié'))return 'Le coffre local a changé pendant l’ouverture. Rouvre Joy et réessaie.'+kept;
@@ -57,9 +57,26 @@ async function vaultFailureMessage(err,secret){
  try{
   const remote=await cloudRequest();
   if(!remote.envelope)return local+' Aucune copie en ligne disponible.'+kept;
-  try{await JoyVault.decryptBackup(remote.envelope,secret)}
+  let decoded;try{decoded=await JoyVault.decryptBackup(remote.envelope,secret)}
   catch(e){return local+(e.name==='OperationError'?' La copie en ligne ne s’ouvre pas non plus.':' Vérification en ligne impossible.')+kept}
-  return 'Ta phrase ouvre bien la copie en ligne. Le coffre de cette application reste verrouillé.'+kept;
+  if(!validBackup(decoded))return 'Phrase reconnue. Format de la copie en ligne incompatible.'+kept;
+  if(!original||!window.confirm('Récupérer le coffre synchronisé sur cet appareil ? Une sauvegarde chiffrée du coffre local sera conservée dans les réglages. Ses données ne seront pas fusionnées. La copie en ligne restera intacte.'))return 'Récupération annulée. Le coffre local reste verrouillé.'+kept;
+  const latest=await cloudRequest();
+  if(latest.revision!==remote.revision||latest.envelope!==remote.envelope)return 'La copie en ligne a changé. Réessaie.'+kept;
+  const digest=await cloudDigest(remote.envelope);
+  try{
+   return await navigator.locks.request('joy-vault-write',()=>{
+    const archived=localStorage.getItem(CLOUD_ARCHIVE);
+    if(archived!==null&&archived!==original)return 'Une sauvegarde locale existe déjà. Récupération suspendue pour la préserver.';
+    if(vault.isOpen()||vault.pending()||localStorage.getItem(JoyVault.KEY)!==original||localStorage.getItem(JoyVault.LEGACY)!==null||cloudMeta())return 'Le coffre local a changé ou est déjà associé. Récupération suspendue.';
+    localStorage.setItem(CLOUD_ARCHIVE,original);
+    if(localStorage.getItem(CLOUD_ARCHIVE)!==original)throw Error();
+    localStorage.setItem(JoyVault.KEY,remote.envelope);
+    try{localStorage.setItem(CLOUD_META,JSON.stringify({revision:remote.revision,digest}))}
+    catch{return 'Coffre récupéré. Déverrouille Joy puis vérifie la synchronisation dans les réglages.'}
+    return 'Coffre synchronisé récupéré. Saisis à nouveau la même phrase pour déverrouiller Joy.';
+   });
+  }catch{return 'Enregistrement impossible. Vérifie l’espace disponible sur cet appareil.'}
  }catch{return local+' Copie en ligne non vérifiée.'+kept}
 }
 async function vaultOpen(e){
@@ -77,8 +94,9 @@ async function vaultOpen(e){
   if(!accessState.ok)throw Error('Session privée expirée. Actualise Joy pour te reconnecter.');
   if(typeof bankMode!=='undefined'&&accessState.mode==='PRODUCTION'){bankMode='PRODUCTION';bankBlocked=accessState.bankBlocked===true;}
   // All cryptographic failures are reported without displaying raw errors or secrets.
+  const original=localStorage.getItem(JoyVault.KEY);
   try{state=exists?await vault.unlock(secret,validBackup):await vault.initialize(secret,validBackup,fresh)}
-  catch(e){if(exists)throw Error(await vaultFailureMessage(e,secret));throw Error('Création impossible. Vérifie la phrase (16 caractères min.) et ferme les autres onglets Joy. Les données existantes sont conservées.');}
+  catch(e){if(exists)throw Error(await vaultFailureMessage(e,secret,original));throw Error('Création impossible. Vérifie la phrase (16 caractères min.) et ferme les autres onglets Joy. Les données existantes sont conservées.');}
   storageOK=true;vaultActive=true;vaultEpoch++;vaultLastActivity=Date.now();
   $('#vault-screen').hidden=true;$('#joy-app').hidden=false;error.textContent='';
   render();if(typeof cloudInit==='function'){await cloudInit();cloudStart()}if(typeof bankInit==='function')bankInit();
