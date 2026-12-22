@@ -56,6 +56,8 @@ const server=createServer(async(req,res)=>{
   };
   assert.equal(await page.evaluate(()=>localStorage.getItem("mon-carnet-v1")),null);
   assert.equal((await decrypted()).transactions.length,1);
+  assert.equal(await page.locator('#bank-fold').evaluate(el=>el.open),false);
+  await page.locator('#bank-fold summary').click();
   await page.getByRole("button",{name:"Gérer les comptes"}).click();
   await page.getByLabel("Compte pour les opérations").selectOption(account);
   await page.getByRole("button",{name:"Enregistrer",exact:true}).click();
@@ -87,6 +89,10 @@ const server=createServer(async(req,res)=>{
   assert.equal(state.transactions.length,4);assert.equal(state.transactions.find(t=>t.id===bid(5)).category,"Courses maison");
   assert.equal(state.transactions.filter(t=>t.id===bid(2)).length,1);
   await page.locator('#mobile-nav [data-page="savings"]').click();
+  assert.equal(await page.locator('#auto-fold').evaluate(el=>el.open),false);
+  const metrics=await page.locator('.saving-metric').evaluateAll(cards=>cards.map(card=>Array.from(card.children,x=>x.getBoundingClientRect().top)));
+  assert.equal(metrics.length,3);
+  assert.deepEqual(metrics[0],metrics[1]);assert.deepEqual(metrics[0],metrics[2]);
   await page.getByText("Soldes bancaires synchronisés",{exact:true}).waitFor();
   assert.equal(await page.getByText("Livret A",{exact:true}).count(),1);
   await page.getByRole("button",{name:"Verrouiller le coffre-fort"}).click();
