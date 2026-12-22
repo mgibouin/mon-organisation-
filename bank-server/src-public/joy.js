@@ -461,11 +461,28 @@ function select(label,name,options,selected){return '<div class="field"><label f
 function categoryOptions(type){return categoryEntries(type).map(c=>c.name)}
 let onSubmit=null;
 const err=msg=>{const el=$('#form-error');if(el)el.textContent=msg;return false};
+function categoryStyleControl(type,name){
+ if(!name)return '';
+ const c=categoryEntries(type).find(c=>c.name===name)||{color:'#d82669',symbol:symbolFor(type,name)};
+ return '<button type="button" class="text-btn tx-style-btn" data-action="tx-style" aria-expanded="false" aria-controls="tx-style">'+categoryBadge(c)+'<span>Modifier l’icône et la couleur</span></button>'+
+ '<fieldset id="tx-style" hidden disabled><p class="hint">Ce changement s’appliquera à toutes les opérations de cette catégorie.</p>'+
+ field('Couleur','styleColor','color',c.color)+symbolPicker(c.symbol,'styleSymbol')+'</fieldset>';
+}
+function applyTransactionCategory(fd,type,name){
+ if(!Object.hasOwn(types,type)||!safeCategoryName(name))return err('Choisis une catégorie.');
+ if(fd.has('newCategory')){
+  if(reserveRow({category:name}))return err('Choisis « Virement dépenses fixes » dans la liste pour un transfert interne.');
+  if(!saveCategory(type,name,fd.get('newColor'),'',fd.get('symbol')))return err('Vérifie le nom, la couleur et l’icône. Si la catégorie existe déjà, sélectionne-la dans la liste.');
+ }else if(fd.has('styleColor')&&!saveCategory(type,name,fd.get('styleColor'),name,fd.get('styleSymbol'))){
+  return err('Choisis une icône et une couleur valides.');
+ }
+ return true;
+}
 function transactionCategory(type,current=''){
  const names=categoryOptions(type);
  if(current&&!names.includes(current))names.push(current);
  const choices=names.sort((a,b)=>a.localeCompare(b,'fr')).map(n=>[n,n]);
- return '<div id="tx-existing">'+select('Catégorie','category',[['','Choisir une catégorie'],...choices],current)+'</div>'+
+ return '<div id="tx-existing">'+select('Catégorie','category',[['','Choisir une catégorie'],...choices],current)+'<div id="tx-customize">'+categoryStyleControl(type,current)+'</div></div>'+
  '<button type="button" class="text-btn" data-action="tx-category" aria-expanded="false" aria-controls="tx-create">+ Créer une catégorie</button>'+
  '<fieldset id="tx-create" hidden disabled style="margin:0;padding:0;border:0;min-width:0">'+
  field('Nom de la catégorie','newCategory','text','','required maxlength="120" autocomplete="off" placeholder="Ex. Sorties"')+
@@ -485,7 +502,7 @@ function chooseCategory(type){
  const wrap=$('#tx-category');
  if(!wrap)return;
  wrap.innerHTML=transactionCategory(type);
- $('#goal-field').hidden=type!=='saving';
+ const goal=$('#goal-field');if(goal)goal.hidden=type!=='saving';
 }
 function openTransaction(row=null,opts={}){
  let type=opts.type||row?.type||'expense', date=row?.date|| (month===currentMonth()?today():month+'-01'), goalId=opts.goalId||row?.goalId||'';
@@ -502,10 +519,7 @@ function openTransaction(row=null,opts={}){
   let t={id:row&&!row.recurring&&!opts.rule?row.id:uid(),type:fd.get('type'),title:fd.get('title').trim(),amount:cents(fd.get('amount')),date:fd.get('date'),category:(fd.get(creating?'newCategory':'category')||'').trim(),note:fd.get('note').trim(),goalId:fd.get('type')==='saving'?fd.get('goalId')||'':'',status:opts.rule?'planned':fd.get('status')};
   if(!t.title||!safeCategoryName(t.category)||!Number.isSafeInteger(t.amount)||t.amount<=0||!t.date)return err('Renseigne tous les champs requis.');
   if(opts.rule&&row&&monthOf(t.date)<row.start)return err('La date ne peut pas précéder le début de la règle.');
-  if(creating){
-   if(reserveRow(t))return err('Choisis « Virement dépenses fixes » dans la liste pour un transfert interne.');
-   if(!saveCategory(t.type,t.category,fd.get('newColor'),'',fd.get('symbol')))return err('Vérifie le nom, la couleur et l’icône. Si la catégorie existe déjà, sélectionne-la dans la liste.');
-  }
+  if(!applyTransactionCategory(fd,t.type,t.category))return false;
    if(row?.scheduled)t.scheduled=true;
    if(row&&!opts.rule&&fd.get('scope')!=='future'){
     if(row.coveredBill&&t.type!=='income'&&!reserveRow(t))t.coveredBill=true;
@@ -589,13 +603,13 @@ function categoryBadge(c){
  const symbol=Object.hasOwn(categorySymbols,c.symbol)?c.symbol:'wallet';
  return '<span aria-hidden="true" style="display:inline-grid;place-items:center;flex:none;width:36px;height:36px;border-radius:13px;background:'+color+'30;color:color-mix(in srgb,'+color+' 86%,black)">'+icon(symbol)+'</span>';
 }
-function symbolPicker(selected){
+function symbolPicker(selected,group='symbol'){
  if(typeof document.createElement==='function'&&!$('#joy-choice-style')){
   const style=document.createElement('style');style.id='joy-choice-style';
   style.textContent='.joy-choice{position:relative;display:grid;place-items:center;min-height:48px;cursor:pointer;border-radius:14px;background:#f3f4f6;color:#242429}.joy-choice svg{width:24px;height:24px}.joy-choice input[type=radio]{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}.joy-choice:has(:checked){background:#ffda12;box-shadow:inset 0 0 0 2px #242429}.joy-choice:focus-within{outline:2px solid #006e75;outline-offset:2px}';
   document.head.append(style);
  }
- return '<fieldset style="border:0;padding:0;margin:16px 0"><legend style="margin-bottom:10px;font-weight:600">Icône</legend><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(46px,1fr));gap:8px">'+Object.entries(categorySymbols).map(([k,label])=>'<label class="joy-choice" title="'+label+'"><input type="radio" name="symbol" value="'+k+'" aria-label="'+label+'" '+(selected===k?'checked':'')+'>'+icon(k)+'</label>').join('')+'</div></fieldset>';
+ return '<fieldset style="border:0;padding:0;margin:16px 0"><legend style="margin-bottom:10px;font-weight:600">Icône</legend><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(46px,1fr));gap:8px">'+Object.entries(categorySymbols).map(([k,label])=>'<label class="joy-choice" title="'+label+'"><input type="radio" name="'+group+'" value="'+k+'" aria-label="'+label+'" '+(selected===k?'checked':'')+'>'+icon(k)+'</label>').join('')+'</div></fieldset>';
 }
 
 function categoryEntries(type){
@@ -667,6 +681,13 @@ document.addEventListener('click',e=>{
  let b=e.target.closest('[data-action]');if(!b)return;e.preventDefault();let a=b.dataset.action,id=b.dataset.id,row=id?getRows(month).find(r=>r.id===id):null;
  if(!vaultIsOpen())return;
  switch(a){
+ case 'tx-style':{
+  const panel=$('#tx-style'),show=panel.hidden;
+  panel.disabled=panel.hidden=!show;
+  b.setAttribute('aria-expanded',String(show));
+  b.lastElementChild.textContent=show?'Annuler la personnalisation':'Modifier l’icône et la couleur';
+  break;
+ }
  case 'tx-category':toggleTransactionCategory(b);break;
  case 'reserve':manageReserve();break;
  case 'profile':joyProfile();break;
@@ -719,7 +740,12 @@ document.addEventListener('click',e=>{
  }
 });
 document.addEventListener('submit',e=>{if(e.target.id==='dialog-form'){e.preventDefault();if(!vaultIsOpen())return;if(e.target.reportValidity()&&onSubmit)onSubmit(new FormData(e.target))}});
-document.addEventListener('change',e=>{if(!vaultIsOpen())return;let t=e.target;if(t.id==='f-type'){chooseCategory(t.value);}if(t.dataset.task){state.tasks=state.tasks.map(x=>x.id===t.dataset.task?{...x,done:t.checked}:x);save()}if(t.id==='plan-date'&&t.value){planDate=t.value;render()}});
+document.addEventListener('change',e=>{if(!vaultIsOpen())return;let t=e.target;if(t.id==='f-type'){chooseCategory(t.value);}
+ if(t.id==='f-category'&&$('#tx-customize'))$('#tx-customize').innerHTML=categoryStyleControl($('#f-type').value,t.value);
+ if(t.id==='f-decision'&&$('#review-new')){
+  const panel=$('#review-new');panel.disabled=panel.hidden=t.value!=='new';
+ }
+ if(t.dataset.task){state.tasks=state.tasks.map(x=>x.id===t.dataset.task?{...x,done:t.checked}:x);save()}if(t.id==='plan-date'&&t.value){planDate=t.value;render()}});
 document.addEventListener('input',e=>{if(!vaultIsOpen())return;if(e.target.id==='search'){search=e.target.value;let pos=e.target.selectionStart;render();let input=$('#search');input.focus();input.setSelectionRange(pos,pos)}});
 $('#restore').addEventListener('change',async e=>{
  const file=e.target.files[0];e.target.value='';if(!file||!vaultIsOpen())return;
@@ -856,7 +882,10 @@ body .brand-button .joy-mark{border-radius:24%}
 #tx-category .text-btn{padding:0;min-height:44px;font-size:15px}
 #tx-existing .field{margin-bottom:0}
 #tx-category select,#tx-create input:not([type=radio]){font-size:16px;max-width:100%;min-width:0}
-#tx-create input[type=color]{height:44px;padding:5px}
+#tx-style,#review-new{padding:0;margin:0;min-width:0;border:0}
+#tx-category .tx-style-btn{display:flex;align-items:center;gap:10px;margin-top:8px}
+#tx-style .hint{margin:8px 0 12px}
+#tx-style input[type=color],#tx-create input[type=color]{height:44px;padding:5px}
 #dialog-form .field-grid:has(#f-date) {grid-template-columns:repeat(2,minmax(0,1fr))}
 #dialog-form .field-grid:has(#f-date)>* ,#f-date{min-width:0;max-width:100%}
 .joy-fold{margin:0 0 15px;border-bottom:1px solid #e6e7ea}
