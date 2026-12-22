@@ -89,3 +89,22 @@ test("reserve covers scheduled charges once, with neutral reimbursement and reve
  `);
  assert.deepEqual(r,[80000,5000,80000,80000,0,0,100000,'Livret',true]);
 });
+
+test('transaction editor creates reusable categories by type, rejects duplicates, and edits in place',()=>{
+ const r=run(`
+ function submit(type,values,row=null){
+  openTransaction(row,{type});
+  const fd=new FormData();
+  for(const [k,v] of Object.entries({type,title:'Test',date:today(),amount:'10.25',status:'done',note:'Note',newColor:'#123456',symbol:'cart',...values}))fd.set(k,v);
+  return onSubmit(fd);
+ }
+ const created=submit('expense',{newCategory:'Marché'});
+ const duplicate=submit('expense',{newCategory:'MARCHÉ'});
+ const income=submit('income',{newCategory:'Prime'});
+ const original=state.transactions[0];
+ const edited=submit('expense',{category:'Transport'},original);
+ const html=globalThis.dialogOutput;
+ globalThis.result=[created,duplicate,income,edited,state.transactions.length,state.transactions[0].id===original.id,state.transactions[0].category,state.transactions[1].category,state.categories.length,state.categories[0].symbol,state.categories[0].color,html.includes('value="Marché" selected'),categoryOptions('income').includes('Marché'),categoryOptions('income').includes('Prime'),validBackup(state)];
+ `);
+ assert.deepEqual(r,[true,false,true,true,2,true,'Transport','Prime',2,'cart','#123456',true,false,true,true]);
+});
