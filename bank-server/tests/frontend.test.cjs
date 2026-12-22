@@ -108,3 +108,32 @@ test('transaction editor creates reusable categories by type, rejects duplicates
  `);
  assert.deepEqual(r,[true,false,true,true,2,true,'Transport','Prime',2,'cart','#123456',true,false,true,true]);
 });
+
+test('reviewing incoming transfers uses the catalog and saves category styling by type',()=>{
+ const r=run(`
+ const item=n=>({id:'bank-'+String(n).padStart(64,'0'),direction:'credit',date:today(),title:'Virement test '+n,amount:3000+n,detail:'',mcc:''});
+ bankImport([item(8),item(9)],'Banque fictive');
+ bankReview();
+ const html=globalThis.dialogOutput;
+ const submit=data=>{const fd=new FormData();for(const [k,v] of Object.entries({decision:'new',type:'income',...data}))fd.set(k,v);return onSubmit(fd)};
+ const rejected=submit({newCategory:'Salaire',newColor:'#123456',symbol:'heart'});
+ const pending=Object.keys(bankData().review).length;
+ submit({category:'Salaire',styleColor:'#126abc',styleSymbol:'heart'});
+ submit({newCategory:'Prime annuelle',newColor:'#654321',symbol:'briefcase'});
+ const c=categoryEntries('income').find(x=>x.name==='Salaire');
+ globalThis.result=[html.includes('<select id="f-category"'),html.includes('value="Salaire"'),html.includes('name="styleSymbol"'),rejected,pending,c.symbol,c.color,state.transactions.map(x=>x.category),categoryOptions('expense').includes('Prime annuelle'),Object.keys(bankData().review).length,validBackup(state)];
+ `);
+ assert.deepEqual(r,[true,true,true,false,2,'heart','#126abc',['Salaire','Prime annuelle'],false,0,true]);
+});
+
+test('styling an existing expense updates the catalog without duplicating the transaction',()=>{
+ const r=run(fixture+`
+ const row=state.transactions[0];openTransaction(row);
+ const fd=new FormData();
+ for(const [k,v] of Object.entries({...row,amount:'12.34',styleColor:'#ff1234',styleSymbol:'heart'}))fd.set(k,v);
+ onSubmit(fd);
+ const c=categoryEntries('expense').find(x=>x.name==='Courses');
+ globalThis.result=[c.color,c.symbol,state.transactions.length,state.transactions[0].amount,validBackup(state)];
+ `);
+ assert.deepEqual(r,['#ff1234','heart',3,1234,true]);
+});
