@@ -43,6 +43,8 @@ const server=createServer(async(req,res)=>{
    await p.goto(origin);await p.locator('#vault-password').fill(pass);await p.locator('#vault-confirm').fill(pass);
    assert.equal(await p.locator('#vault-password').evaluate(el=>getComputedStyle(el).fontSize),'16px');
    await p.locator('#vault-submit').click();
+   await p.locator('#mobile-nav [data-page="budget"]').click();
+   await p.locator('#bank-fold summary').click();
    await p.getByText('Mes comptes bancaires',{exact:true}).waitFor();await p.waitForFunction(()=>cloudChecked&&!cloudBusy);
    return p;
   };
