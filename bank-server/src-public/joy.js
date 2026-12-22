@@ -461,20 +461,51 @@ function select(label,name,options,selected){return '<div class="field"><label f
 function categoryOptions(type){return categoryEntries(type).map(c=>c.name)}
 let onSubmit=null;
 const err=msg=>{const el=$('#form-error');if(el)el.textContent=msg;return false};
-function chooseCategory(type){let list=$('#categories');if(list)list.innerHTML=categoryOptions(type).map(v=>'<option value="'+h(v)+'"></option>').join('');let goal=$('#goal-field');if(goal)goal.hidden=type!=='saving'}
+function transactionCategory(type,current=''){
+ const names=categoryOptions(type);
+ if(current&&!names.includes(current))names.push(current);
+ const choices=names.sort((a,b)=>a.localeCompare(b,'fr')).map(n=>[n,n]);
+ return '<div id="tx-existing">'+select('Catégorie','category',[['','Choisir une catégorie'],...choices],current)+'</div>'+
+ '<button type="button" class="text-btn" data-action="tx-category" aria-expanded="false" aria-controls="tx-create">+ Créer une catégorie</button>'+
+ '<fieldset id="tx-create" hidden disabled style="margin:0;padding:0;border:0;min-width:0">'+
+ field('Nom de la catégorie','newCategory','text','','required maxlength="120" autocomplete="off" placeholder="Ex. Sorties"')+
+ field('Couleur','newColor','color','#d82669')+symbolPicker(symbolFor(type,''))+
+ '<p class="hint">La catégorie sera créée et appliquée en enregistrant l’opération.</p></fieldset>';
+}
+function toggleTransactionCategory(b){
+ const panel=$('#tx-create'),creating=panel.hidden;
+ panel.hidden=panel.disabled=!creating;
+ $('#tx-existing').hidden=$('#f-category').disabled=creating;
+ b.setAttribute('aria-expanded',String(creating));
+ b.textContent=creating?'‹ Choisir une catégorie existante':'+ Créer une catégorie';
+ if(creating)$('#f-newCategory').focus();
+ else $('#f-category').focus();
+}
+function chooseCategory(type){
+ const wrap=$('#tx-category');
+ if(!wrap)return;
+ wrap.innerHTML=transactionCategory(type);
+ $('#goal-field').hidden=type!=='saving';
+}
 function openTransaction(row=null,opts={}){
  let type=opts.type||row?.type||'expense', date=row?.date|| (month===currentMonth()?today():month+'-01'), goalId=opts.goalId||row?.goalId||'';
  if(opts.rule&&row?.start)date=occurrenceDate(row.start>month?row.start:month,row.day);
  let rec=opts.rule||row?.recurring;
  let title=opts.rule?(row?'Modifier la règle':'Nouvelle règle mensuelle'):(row?'Modifier l’opération':'Nouvelle opération');
- let content=select('Type','type',Object.entries(types),type)+field('Libellé','title','text',row?.title||'','required maxlength="120" placeholder="Ex. Salaire, courses, loyer"')+'<div class="field-grid">'+field('Montant (€)','amount','number',row?row.amount/100:'','required min="0.01" max="10000000000" step="0.01" inputmode="decimal"')+field(rec?'Date / jour mensuel':'Date','date','date',date,'required min="1900-01-01" max="2199-12-31" '+(row?.recurring&&!opts.rule?'readonly':''))+'</div><div class="field"><label for="f-category">Catégorie (modifiable)</label><input list="categories" name="category" id="f-category" value="'+h(row?.category|| (goalId?state.goals.find(g=>g.id===goalId)?.title||'':'') )+'" required maxlength="120" placeholder="Ex. Courses"><datalist id="categories"></datalist></div><div id="goal-field" '+(type!=='saving'?'hidden':'')+'>'+select('Compte d’épargne associé','goalId',[['','Aucun compte'],...state.goals.map(g=>[g.id,groupName(g)+' · '+g.title])],goalId)+'</div>'+(!opts.rule?select('Statut','status',[['done','Réalisé'],['planned','Prévu']],row?.status||'done'):'')+field('Note (facultative)','note','text',row?.note||'','maxlength="500"');
+ let content=select('Type','type',Object.entries(types),type)+field('Libellé','title','text',row?.title||'','required maxlength="120" placeholder="Ex. Salaire, courses, loyer"')+'<div class="field-grid">'+field('Montant (€)','amount','number',row?row.amount/100:'','required min="0.01" max="10000000000" step="0.01" inputmode="decimal"')+field(rec?'Date / jour mensuel':'Date','date','date',date,'required min="1900-01-01" max="2199-12-31" '+(row?.recurring&&!opts.rule?'readonly':''))+'</div><div id="tx-category">'+transactionCategory(type,row?.category||(goalId?state.goals.find(g=>g.id===goalId)?.title:'')||'')+'</div><div id="goal-field" '+(type!=='saving'?'hidden':'')+'>'+select('Compte d’épargne associé','goalId',[['','Aucun compte'],...state.goals.map(g=>[g.id,groupName(g)+' · '+g.title])],goalId)+'</div>'+(!opts.rule?select('Statut','status',[['done','Réalisé'],['planned','Prévu']],row?.status||'done'):'')+field('Note (facultative)','note','text',row?.note||'','maxlength="500"');
  if(!row&&!opts.rule)content+='<label class="checkline"><input type="checkbox" name="repeat"><span>Répéter tous les mois<small>Les occurrences futures seront prévues jusqu’à confirmation.</small></span></label>';
  if(row?.recurring&&!opts.rule)content+='<div class="label">Appliquer les modifications</div><div class="choice"><label><input type="radio" name="scope" value="one" checked> Ce mois uniquement</label><label><input type="radio" name="scope" value="future"> Ce mois et les suivants</label></div>';
  if(opts.rule&&row)content+='<p class="hint">Les changements prennent effet à la date choisie, sans modifier les mois précédents.</p>';
- dialog(title,content,'Enregistrer',row&&!opts.rule?'delete-tx':'',row?.id||'');chooseCategory(type);
+ dialog(title,content,'Enregistrer',row&&!opts.rule?'delete-tx':'',row?.id||'');
  onSubmit=fd=>{
-  let t={id:row&&!row.recurring&&!opts.rule?row.id:uid(),type:fd.get('type'),title:fd.get('title').trim(),amount:cents(fd.get('amount')),date:fd.get('date'),category:fd.get('category').trim(),note:fd.get('note').trim(),goalId:fd.get('type')==='saving'?fd.get('goalId')||'':'',status:opts.rule?'planned':fd.get('status')};
+  const creating=fd.has('newCategory');
+  let t={id:row&&!row.recurring&&!opts.rule?row.id:uid(),type:fd.get('type'),title:fd.get('title').trim(),amount:cents(fd.get('amount')),date:fd.get('date'),category:(fd.get(creating?'newCategory':'category')||'').trim(),note:fd.get('note').trim(),goalId:fd.get('type')==='saving'?fd.get('goalId')||'':'',status:opts.rule?'planned':fd.get('status')};
   if(!t.title||!safeCategoryName(t.category)||!Number.isSafeInteger(t.amount)||t.amount<=0||!t.date)return err('Renseigne tous les champs requis.');
+  if(opts.rule&&row&&monthOf(t.date)<row.start)return err('La date ne peut pas précéder le début de la règle.');
+  if(creating){
+   if(reserveRow(t))return err('Choisis « Virement dépenses fixes » dans la liste pour un transfert interne.');
+   if(!saveCategory(t.type,t.category,fd.get('newColor'),'',fd.get('symbol')))return err('Vérifie le nom, la couleur et l’icône. Si la catégorie existe déjà, sélectionne-la dans la liste.');
+  }
    if(row?.scheduled)t.scheduled=true;
    if(row&&!opts.rule&&fd.get('scope')!=='future'){
     if(row.coveredBill&&t.type!=='income'&&!reserveRow(t))t.coveredBill=true;
@@ -488,7 +519,7 @@ function openTransaction(row=null,opts={}){
    }else if(row&&typeof bankLearn==='function')bankLearn(row,t);
   let m=monthOf(t.date);
   if(opts.rule){
-   if(row&&m<row.start)return err('La date ne peut pas précéder le début de la règle.');
+
    let group=row?.group||uid();if(row)stopRule(group,m);
    state.rules.push({...t,id:uid(),group,start:m,end:'',day:Number(t.date.slice(8))});
    month=m;page='budget';tab='rules';
@@ -636,6 +667,7 @@ document.addEventListener('click',e=>{
  let b=e.target.closest('[data-action]');if(!b)return;e.preventDefault();let a=b.dataset.action,id=b.dataset.id,row=id?getRows(month).find(r=>r.id===id):null;
  if(!vaultIsOpen())return;
  switch(a){
+ case 'tx-category':toggleTransactionCategory(b);break;
  case 'reserve':manageReserve();break;
  case 'profile':joyProfile();break;
  case 'all-cycle':page='budget';tab='cycle';render();window.scrollTo(0,0);break;
@@ -687,7 +719,7 @@ document.addEventListener('click',e=>{
  }
 });
 document.addEventListener('submit',e=>{if(e.target.id==='dialog-form'){e.preventDefault();if(!vaultIsOpen())return;if(e.target.reportValidity()&&onSubmit)onSubmit(new FormData(e.target))}});
-document.addEventListener('change',e=>{if(!vaultIsOpen())return;let t=e.target;if(t.id==='f-type'){chooseCategory(t.value);const category=$('#f-category');if(category)category.value=''}if(t.dataset.task){state.tasks=state.tasks.map(x=>x.id===t.dataset.task?{...x,done:t.checked}:x);save()}if(t.id==='plan-date'&&t.value){planDate=t.value;render()}});
+document.addEventListener('change',e=>{if(!vaultIsOpen())return;let t=e.target;if(t.id==='f-type'){chooseCategory(t.value);}if(t.dataset.task){state.tasks=state.tasks.map(x=>x.id===t.dataset.task?{...x,done:t.checked}:x);save()}if(t.id==='plan-date'&&t.value){planDate=t.value;render()}});
 document.addEventListener('input',e=>{if(!vaultIsOpen())return;if(e.target.id==='search'){search=e.target.value;let pos=e.target.selectionStart;render();let input=$('#search');input.focus();input.setSelectionRange(pos,pos)}});
 $('#restore').addEventListener('change',async e=>{
  const file=e.target.files[0];e.target.value='';if(!file||!vaultIsOpen())return;
@@ -820,6 +852,13 @@ body .hero .big{font-size:clamp(32px,6vw,52px)}
 body input,body select,body textarea{font-size:16px}
 body .brand-button .brand-name{font-size:19px;font-weight:400;letter-spacing:-.04em}
 body .brand-button .joy-mark{border-radius:24%}
+#tx-category{min-width:0;margin-bottom:12px}
+#tx-category .text-btn{padding:0;min-height:44px;font-size:15px}
+#tx-existing .field{margin-bottom:0}
+#tx-category select,#tx-create input:not([type=radio]){font-size:16px;max-width:100%;min-width:0}
+#tx-create input[type=color]{height:44px;padding:5px}
+#dialog-form .field-grid:has(#f-date) {grid-template-columns:repeat(2,minmax(0,1fr))}
+#dialog-form .field-grid:has(#f-date)>* ,#f-date{min-width:0;max-width:100%}
 .joy-fold{margin:0 0 15px;border-bottom:1px solid #e6e7ea}
 .joy-fold summary{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:44px;font-size:15px;font-weight:650;list-style:none}
 .joy-fold summary::-webkit-details-marker{display:none}
