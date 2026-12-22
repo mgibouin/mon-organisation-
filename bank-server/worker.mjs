@@ -108,7 +108,7 @@ const SEC_HEADERS={
   "Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=(), payment=()",
   "Cross-Origin-Opener-Policy":"same-origin","Cross-Origin-Resource-Policy":"same-origin",
   "Strict-Transport-Security":"max-age=31536000",
-  "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; worker-src 'none'"
+  "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://raw.githubusercontent.com/mgibouin/mon-organisation-/e4e5562c5c79177ddf5657102d2396929834b40a/apple-touch-icon-joy-v3.png; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; worker-src 'none'"
 };
 function secured(res){const headers=new Headers(res.headers);for(const [k,v] of Object.entries(SEC_HEADERS))headers.set(k,v);return new Response(res.body,{status:res.status,headers});}
 export default {
