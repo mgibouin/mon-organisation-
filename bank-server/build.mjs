@@ -6,17 +6,17 @@ await rm(dist,{recursive:true,force:true});await mkdir(dist,{recursive:true});
 for(const f of ["index.html","joy.js","bank-sync.js","vault.js","cloud-sync.js"])await copyFile(join(dir,"src-public",f),join(dist,f));
 for(const f of ["manifest.webmanifest","joy-icon.svg","joy-app-192-v3.png","joy-app-512-v3.png","joy-favicon-v3.png","apple-touch-icon-joy-v3.png"])await copyFile(join(dir,"..",f),join(dist,f));
 
-// Keep the artwork available when the iOS installer lacks the private session.
+// Use a versioned PNG for iOS and keep embedded manifest fallbacks.
 const iconData=async file=>"data:image/png;base64,"+(await readFile(join(dist,file))).toString("base64");
 const htmlPath=join(dist,"index.html"), manifestPath=join(dist,"manifest.webmanifest");
-const apple=await iconData("apple-touch-icon-joy-v3.png");
+const apple="./apple-touch-icon-joy-v3.png?v=5";
 const html=(await readFile(htmlPath,"utf8"))
-  .replace('./manifest.webmanifest?v=3','./manifest.webmanifest?v=4')
+  .replace('rel="manifest" href="./manifest.webmanifest?v=3"', 'rel="manifest" crossorigin="use-credentials" href="./manifest.webmanifest?v=5"')
   .replace('./apple-touch-icon-joy-v3.png',apple)
   .replace('./joy-favicon-v3.png',await iconData("joy-favicon-v3.png"));
-if(!html.includes(apple))throw Error("Missing Joy touch icon");
+if(!html.includes(apple)||!html.includes("manifest.webmanifest?v=5"))throw Error("Missing Joy touch icon");
 await writeFile(htmlPath,html);
 const manifest=JSON.parse(await readFile(manifestPath,"utf8"));
 const embedded=await Promise.all(manifest.icons.map(async icon=>({...icon,src:await iconData(icon.src)})));
-manifest.icons=[...embedded,...manifest.icons];
+manifest.icons=[{src:apple,sizes:"180x180",type:"image/png",purpose:"any"},...manifest.icons.map(icon=>({...icon,src:icon.src+"?v=5"})),...embedded];
 await writeFile(manifestPath,JSON.stringify(manifest));
