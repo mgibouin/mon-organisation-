@@ -153,8 +153,69 @@ function validBackup(s){
  const tx=t=>base(t)&&date(t.date)&&['planned','done'].includes(t.status);
  const rule=r=>base(r)&&id(r.group)&&m(r.start)&&(!r.end||m(r.end)&&r.end>=r.start)&&Number.isInteger(r.day)&&r.day>=1&&r.day<=31;
  const arr=(x,f)=>Array.isArray(x)&&x.length<100000&&x.every(f), time=t=>txt(t,5)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
- return !!(s&&(!s.bank||(typeof validateBankBackup==='function'&&validateBankBackup(s.bank)))&&(!s.categories||arr(s.categories,c=>c&&type(c.type)&&safeCategoryName(c.name)&&validColor(c.color)))&&(!s.pegYears||typeof s.pegYears==='object'&&!Array.isArray(s.pegYears)&&Object.entries(s.pegYears).every(([y,c])=>/^\d{4}$/.test(y)&&validPegConfig(c)))&&s.app===APP&&s.version===VERSION&&arr(s.transactions,tx)&&arr(s.rules,rule)&&s.overrides&&typeof s.overrides==='object'&&!Array.isArray(s.overrides)&&Object.keys(s.overrides).length<100000&&Object.entries(s.overrides).every(([k,v])=>txt(k,160)&&/\|\d{4}-\d{2}$/.test(k)&&(v===null||tx(v)))&&arr(s.goals,g=>g&&id(g.id)&&txt(g.title,120)&&amt(g.target)&&amt(g.initial)&&(!g.snapshot||(amt(g.snapshot.amount)&&date(g.snapshot.date)))&&(!g.group||SAVING_GROUPS.some(x=>x.id===g.group)))&&arr(s.tasks,t=>t&&id(t.id)&&txt(t.title,120)&&txt(t.category,120)&&(!t.due||date(t.due))&&typeof t.done==='boolean')&&arr(s.events,e=>e&&id(e.id)&&txt(e.title,120)&&txt(e.category,120)&&date(e.date)&&time(e.start)&&time(e.end)&&e.end>e.start)&&s.limits&&typeof s.limits==='object'&&!Array.isArray(s.limits)&&Object.entries(s.limits).every(([k,v])=>txt(k,120)&&amt(v))&&typeof s.demo==='boolean')
+ return !!(s&&(!s.bank||(typeof validateBankBackup==='function'&&validateBankBackup(s.bank)))&&(!s.categories||arr(s.categories,c=>c&&type(c.type)&&safeCategoryName(c.name)&&validColor(c.color)))&&(!s.pegYears||typeof s.pegYears==='object'&&!Array.isArray(s.pegYears)&&Object.entries(s.pegYears).every(([y,c])=>/^\d{4}$/.test(y)&&validPegConfig(c)))&&s.app===APP&&s.version===VERSION&&arr(s.transactions,tx)&&arr(s.rules,rule)&&s.overrides&&typeof s.overrides==='object'&&!Array.isArray(s.overrides)&&Object.keys(s.overrides).length<100000&&Object.entries(s.overrides).every(([k,v])=>txt(k,160)&&/\|\d{4}-\d{2}$/.test(k)&&(v===null||tx(v)))&&arr(s.goals,g=>g&&(!g.matchHistory||(date(g.matchHistory.date)&&amt(g.matchHistory.included)))&&(g.etfOrders===undefined||validOrders(g.etfOrders))&&id(g.id)&&txt(g.title,120)&&amt(g.target)&&amt(g.initial)&&(!g.snapshot||(amt(g.snapshot.amount)&&date(g.snapshot.date)))&&(!g.group||SAVING_GROUPS.some(x=>x.id===g.group)))&&arr(s.tasks,t=>t&&id(t.id)&&txt(t.title,120)&&txt(t.category,120)&&(!t.due||date(t.due))&&typeof t.done==='boolean')&&arr(s.events,e=>e&&id(e.id)&&txt(e.title,120)&&txt(e.category,120)&&date(e.date)&&time(e.start)&&time(e.end)&&e.end>e.start)&&s.limits&&typeof s.limits==='object'&&!Array.isArray(s.limits)&&Object.entries(s.limits).every(([k,v])=>txt(k,120)&&amt(v))&&typeof s.demo==='boolean')
 }
+const reserveRow=r=>/^virements? (?:pour )?(?:les )?depenses fixes?$/.test(String(r.category).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z]+/g,' ').trim());
+function setupSavings(){
+ dialog('Mes versements automatiques',field('Ligne de configuration','plan','text','','required autocomplete="off" style="font-size:16px"')+'<p class="hint">Date du relevé (AAAA-MM-JJ), soldes PEA et PEG, cumul personnel PEG annuel, abondement déjà inclus, mensualités PEA et PEG, puis transport et jour facultatifs. Sépare les valeurs par des espaces.</p>','Vérifier');
+ onSubmit=fd=>{
+  const [date,...values]=fd.get('plan').trim().split(/\s+/);
+  if(!/^20\d\d-\d\d-\d\d$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||date>today()||![6,8].includes(values.length)||values.some(v=>!/^\d{1,7}([.,]\d{1,2})?$/.test(v)))return err('Vérifie la date et les montants de la ligne.');
+  const [pea,peg,prior,included,p,q,transport,day]=values.map(v=>cents(v.replace(',','.')));
+  if(!p||!q||(values.length===8&&(!transport||day%100||day<100||day>3100)))return err('Vérifie les mensualités et le jour du transport.');
+  const year=date.slice(0,4),m=monthOf(date),before=JSON.stringify(state);
+  const items=[['trade-republic','PEA Trade Republic',pea,p,2,'PEA'],['la-poste','PEG La Poste',peg,q,31,'PEG']];
+  if(transport)items.push(['','Abonnement transport',0,transport,day/100,'Transport']);
+  const next=JSON.parse(before);
+  let preview='<p>Soldes au '+h(date)+' · PEA '+money(pea)+' · PEG '+money(peg)+'</p><p>PEG · '+money(prior)+' versés cette année. Les '+money(included)+' d’abondement sont déjà inclus.</p>';
+  const tracked=pegRows(m).filter(r=>r.date.startsWith(year)&&r.date<=date).reduce((s,r)=>s+r.amount,0);
+  if(tracked>prior)return err('Les versements PEG déjà enregistrés dépassent le cumul indiqué.');
+  next.pegYears={...next.pegYears,[year]:{...pegConfig(year),prior:prior-tracked}};
+  for(const [group,title,amount,monthly,d,category] of items){
+   const start=occurrenceDate(m,d)>date?m:monthShift(m,1);
+   const goals=group?next.goals.filter(g=>goalGroup(g)===group):[];
+   if(goals.length>1||goals[0]?.snapshot?.date>date)return err('Plusieurs comptes ou un relevé plus récent pour '+title+'. Vérifie tes comptes.');
+   let goal=goals[0];
+   if(group){
+    if(!goal){goal={id:uid(),title,group,target:0,initial:0};next.goals.push(goal)}
+    else preview+='<p>Relevé remplacé pour '+h(goal.title)+'</p>';
+    goal.snapshot={amount,date};goal.flowing=true;
+    if(category==='PEG')goal.matchHistory={date,included};
+   }
+   const goalId=goal?.id||'',type=group?'saving':'expense';
+   if(next.rules.some(r=>(!r.end||r.end>=start)&&((goalId&&r.goalId===goalId)||(r.type===type&&r.category===category&&r.amount===monthly))))return err('Récurrence existante pour '+title+'. Vérifie-la avant de continuer.');
+   if(next.transactions.some(t=>t.date>=occurrenceDate(start,d)&&!reserveRow(t)&&t.amount===monthly&&((goalId&&t.goalId===goalId)||(t.type===type&&t.category===category))))return err('Une opération existe déjà pour '+title+'. Vérifie la date de départ.');
+   const rule={id:uid(),group:uid(),start,end:'',day:d,type,title,category,goalId,amount:monthly,note:'',scheduled:true};
+   next.rules.push(rule);
+   preview+='<p><strong>'+h(title)+' · '+money(monthly)+'</strong><br>Dès le '+occurrenceDate(start,d)+' puis '+(d===31?'en fin de mois':'le '+d+' de chaque mois')+'</p>';
+  }
+  dialog('Vérifier mes versements',preview+'<p class="hint">Simulation dans Joy uniquement. Les montants sont estimés à échéance. Associe les débits bancaires proposés pour les confirmer. Vérifie les opérations déjà saisies.</p>','Activer');
+  onSubmit=()=>{if(before!==JSON.stringify(state)||!validBackup(next))return err('Données modifiées ou invalides. Rouvre la configuration.');state=next;$('#dialog').close();save('Versements programmés dans Joy')};
+ };
+}
+function tradeLog(g){
+ const orders=g.etfOrders||[];
+ const list=orders.map((o,i)=>'<p>'+h(o.date)+' · '+money(o.amount)+' à '+o.price.toLocaleString('fr-FR',{maximumFractionDigits:8})+' € / part<br><strong>≈ '+(o.amount/100/o.price).toLocaleString('fr-FR',{maximumFractionDigits:8})+' parts</strong> '+button('Modifier','trade-edit','secondary small','data-id="'+h(g.id)+'" data-order="'+i+'"')+'</p>').join('');
+ return '<details><summary>MSCI World Swap · achats renseignés ('+orders.length+')</summary><p class="hint">Quantité théorique cumulée · '+orders.reduce((a,o)=>a+o.amount/100/o.price,0).toLocaleString('fr-FR',{maximumFractionDigits:8})+' parts. Hors ventes.</p>'+list+button('Saisir un achat','trade-edit','secondary small','data-id="'+h(g.id)+'"')+'</details>';
+}
+function tradeEdit(g,index){
+ if(!g)return;
+ const orders=g.etfOrders||[],o=orders[index];
+ dialog('Achat MSCI World Swap',field('Date d’exécution','date','date',o?.date||today(),'required max="'+today()+'"')+field('Montant investi hors frais (€)','amount','number',o?o.amount/100:'','required step="0.01" min="0.01"')+field('Prix d’exécution par part (€)','price','number',o?.price||'','step="any" min="0.00000001"')+field('Ou quantité exécutée si le prix est inconnu','units','number','','step="any" min="0.00000001"')+'<p class="hint">Recopie l’avis Trade Republic. Ce calcul ne débite pas le budget une seconde fois.</p>'+(o?'<label><input type="checkbox" name="remove"> Retirer cet achat du suivi</label>':''));
+ onSubmit=fd=>{
+  const entry={date:fd.get('date'),amount:cents(fd.get('amount')),price:Number(fd.get('price'))};
+  if(fd.get('units')){
+   if(entry.price)return err('Indique soit le prix, soit le nombre de parts.');
+   entry.price=entry.amount/100/Number(fd.get('units'));
+  }
+  const copy=orders.slice();
+  if(fd.get('remove'))copy.splice(index,1);else if(o)copy[index]=entry;else copy.push(entry);
+  if(!validOrders(copy)||entry.date>today()||new Set(copy.map(v=>JSON.stringify(v))).size!==copy.length)return err('Achat invalide ou déjà enregistré.');
+  g.etfOrders=copy;$('#dialog').close();save('Suivi des parts actualisé');
+ };
+}
+function validOrders(a){return Array.isArray(a)&&a.length<=10000&&a.every(o=>o&&typeof o.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(o.date)&&Number.isSafeInteger(o.amount)&&o.amount>0&&o.amount<=1e12&&Number.isFinite(o.price)&&o.price>=1e-8&&o.price<=1e9)}
+
 function getRows(m){
  const manual=state.transactions.filter(t=>monthOf(t.date)===m).map(t=>({...t,recurring:false}));
  const rules=state.rules.filter(r=>r.start<=m&&(!r.end||r.end>=m));
@@ -164,11 +225,12 @@ function getRows(m){
   const k=r.group+'|'+m;
   if(Object.hasOwn(state.overrides,k)&&state.overrides[k]===null)continue;
   const over=state.overrides[k];
-  manual.push({...r,date:occurrenceDate(m,r.day),status:'planned',...over,id:k,group:r.group,recurring:true});
+  const due=occurrenceDate(m,r.day),estimated=!!r.scheduled&&!over&&due<=today();
+  manual.push({...r,date:due,status:estimated?'done':'planned',...over,estimated,id:k,group:r.group,recurring:true});
  }
  return manual.sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title,'fr'));
 }
-function totals(rows,actual=false){let out={income:0,expense:0,saving:0};for(const r of rows)if(!actual||r.status==='done')out[r.type]+=r.amount;return {...out,left:out.income-out.expense-out.saving}}
+function totals(rows,actual=false){let out={income:0,expense:0,saving:0};for(const r of rows)if(!reserveRow(r)&&(!actual||r.status==='done'))out[r.type]+=r.amount;return {...out,left:out.income-out.expense-out.saving}}
 function getRule(group,m){return state.rules.find(r=>r.group===group&&r.start<=m&&(!r.end||r.end>=m))}
 function stopRule(group,from){state.rules=state.rules.flatMap(r=>r.group!==group?[r]:r.start>=from?[]:(!r.end||r.end>=from)?[{...r,end:monthShift(from,-1)}]:[r])}
 function saveOccurrence(row,next,scope){let m=monthOf(row.date);
@@ -181,7 +243,11 @@ function saveOccurrence(row,next,scope){let m=monthOf(row.date);
 }
 function activeRules(m){return state.rules.filter(r=>!r.end||r.end>=m).sort((a,b)=>a.start.localeCompare(b.start)||a.title.localeCompare(b.title,'fr'))}
 function allMonths(until){let months=new Set(state.transactions.map(t=>monthOf(t.date)).filter(m=>m<=until));for(const r of state.rules){let m=r.start;let end=r.end&&r.end<until?r.end:until;for(let i=0;m<=end&&i<1200;i++,m=monthShift(m,1))months.add(m)}return [...months].sort()}
-function goalBalance(id,until=month){const g=state.goals.find(x=>x.id===id);if(!g)return 0;if(g.snapshot&&monthOf(g.snapshot.date)<=until)return g.snapshot.amount;return g.initial+allMonths(until).reduce((a,m)=>a+getRows(m).filter(r=>r.type==='saving'&&r.status==='done'&&r.goalId===id).reduce((sum,r)=>sum+r.amount,0),0)+(goalGroup(g)==='la-poste'?(pegBreakdown(until).byGoal[id]||0):0)}
+function goalBalance(id,until=month){const g=state.goals.find(x=>x.id===id);if(!g)return 0;if(g.snapshot&&monthOf(g.snapshot.date)<=until){
+ if(!g.flowing)return g.snapshot.amount;
+ const deposits=allMonths(until).flatMap(getRows).filter(r=>!reserveRow(r)&&r.goalId===id&&r.type==='saving'&&r.status==='done'&&r.date>g.snapshot.date).reduce((s,r)=>s+r.amount,0);
+ return g.snapshot.amount+deposits+(goalGroup(g)==='la-poste'?(pegBreakdown(until,g.snapshot.date).byGoal[id]||0):0);
+ }return g.initial+allMonths(until).reduce((a,m)=>a+getRows(m).filter(r=>!reserveRow(r)&&r.type==='saving'&&r.status==='done'&&r.goalId===id).reduce((sum,r)=>sum+r.amount,0),0)+(goalGroup(g)==='la-poste'?(pegBreakdown(until).byGoal[id]||0):0)}
 // Consistent, original line-icon set, completely offline.
 const iconPaths={
  wallet:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9h18"/><path d="M15 14h3"/>',
@@ -206,11 +272,11 @@ function empty(title,desc,action='',buttonLabel=''){return '<div class="empty"><
 function kpi(label,icon,val,real,cls){return '<div class="card kpi"><div class="kpi-top"><span class="indicator '+cls+'">'+icon+'</span>'+label+'</div><div class="amount">'+money(val)+'</div><small>'+money(real)+' réalisé'+(label==='Dépenses'?'s':'')+'</small></div>'}
 function summary(rows){
  const a=totals(rows),b=totals(rows,true);
- return '<div class="hero"><div><div class="description">Reste à vivre prévisionnel</div><div class="big" '+(a.left<0?'style="color:#ffb5bb"':'')+'>'+money(a.left)+'</div><div class="description" style="margin-top:7px">Après dépenses et épargne prévues</div></div><div class="hero-right"><div class="description">Solde réalisé du mois</div><strong '+(b.left<0?'style="color:#ffb5bb"':'')+'>'+money(b.left)+'</strong><div class="description" style="margin-top:4px">Opérations confirmées</div></div></div>'
+ return '<div class="hero"><div><div class="description">Reste à vivre prévisionnel</div><div class="big" '+(a.left<0?'style="color:#ffb5bb"':'')+'>'+money(a.left)+'</div><div class="description" style="margin-top:7px">Après dépenses et épargne prévues</div></div><div class="hero-right"><div class="description">Solde réalisé du mois</div><strong '+(b.left<0?'style="color:#ffb5bb"':'')+'>'+money(b.left)+'</strong><div class="description" style="margin-top:4px">'+(rows.some(r=>r.estimated)?'Échéances estimées incluses':'Opérations confirmées')+'</div></div></div>'
  +'<div class="kpis">'+kpi('Revenus','↗',a.income,b.income,'green')+kpi('Dépenses','↘',a.expense,b.expense,'red')+kpi('Épargne','◇',a.saving,b.saving,'')+'</div>';
 }
 function budgetVisuals(rows){
- const a=totals(rows,true), groups=Object.create(null);rows.filter(r=>r.type==='expense'&&r.status==='done').forEach(r=>groups[r.category]=(groups[r.category]||0)+r.amount);
+ const a=totals(rows,true), groups=Object.create(null);rows.filter(r=>!reserveRow(r)&&r.type==='expense'&&r.status==='done').forEach(r=>groups[r.category]=(groups[r.category]||0)+r.amount);
  const cats=Object.entries(groups).sort((a,b)=>b[1]-a[1]);let start=0;const segments=cats.map(([n,v])=>{let color=categoryColor('expense',n),end=start+v/Math.max(a.expense,1)*100,seg=color+' '+start+'% '+end+'%';start=end;return seg});
  const ring='<div class="spending-ring" style="background:'+(segments.length?'conic-gradient('+segments.join(',')+')':'#f1e8e7')+'"><div class="ring-inner"><small>Dépensé</small><strong>'+money(a.expense)+'</strong></div></div>';
  const legends=cats.map(([n,v])=>'<div class="spending-item"><span class="color-dot" style="background:'+categoryColor('expense',n)+'"></span><span>'+h(n)+'</span><strong>'+money(v)+'</strong></div>').join('');
@@ -222,7 +288,7 @@ function txTable(rows){
  let shown=rows.filter(r=>(filter==='all'||filter===r.type||filter===r.status)&&(r.title+' '+r.category+' '+r.note).toLowerCase().includes(search.toLowerCase()));
  let filters=[['all','Toutes'],['income','Revenus'],['expense','Dépenses'],['saving','Épargne'],['planned','À confirmer']];
  return '<section class="card table-card"><div class="card-head"><div><h2>Mes opérations</h2><p>'+rows.length+' opération'+(rows.length===1?'':'s')+' ce mois-ci</p></div>'+button('+ Ajouter','add','secondary small')+'</div><div class="filter-bar">'+filters.map(([v,l])=>'<button class="chip '+(filter===v?'active':'')+'" data-action="filter" data-value="'+v+'">'+l+'</button>').join('')+'<input class="filter-search" aria-label="Rechercher une opération" placeholder="Rechercher…" id="search" value="'+h(search)+'"></div>'
- +(shown.length?'<div class="table-wrap"><table><thead><tr><th>Libellé</th><th>Date</th><th>Montant</th><th>Statut</th><th></th></tr></thead><tbody>'+shown.map(r=>'<tr><td><span class="tx-label">'+h(r.title)+'</span><span class="tx-sub">'+h(r.category)+' · '+h(dateName(r.date))+(r.recurring?' · Mensuel':'')+(r.bankId?' · Banque':'')+(r.note?' · '+h(r.note):'')+'</span></td><td>'+h(dateName(r.date))+'</td><td class="amount-small '+(r.type==='income'?'positive':r.type==='saving'?'':'negative')+'">'+txAmount(r)+'</td><td><button class="pill '+(r.status==='done'?'done':'warn')+'" data-action="status" data-id="'+h(r.id)+'" title="Changer le statut">'+(r.status==='done'?'Réalisé':'Prévu')+'</button></td><td><div class="row-actions"><button data-action="status" data-id="'+h(r.id)+'" class="edit-symbol" aria-label="Changer le statut de '+h(r.title)+'">'+(r.status==='done'?'✓':'○')+'</button><button data-action="edit" data-id="'+h(r.id)+'" aria-label="Modifier '+h(r.title)+'"><span class="edit-label">Modifier</span><span class="edit-symbol">⋯</span></button></div></td></tr>').join('')+'</tbody></table></div>':'<div class="table-empty">'+empty(rows.length?'Aucun résultat':'Ton budget commence ici',rows.length?'Essaie un autre filtre.':'Ajoute tes revenus, ton loyer ou une première dépense.',rows.length?'':'add','Ajouter une opération')+'</div>')+'</section>'
+ +(shown.length?'<div class="table-wrap"><table><thead><tr><th>Libellé</th><th>Date</th><th>Montant</th><th>Statut</th><th></th></tr></thead><tbody>'+shown.map(r=>'<tr><td><span class="tx-label">'+h(r.title)+'</span><span class="tx-sub">'+h(r.category)+(reserveRow(r)?' · Hors budget':'')+' · '+h(dateName(r.date))+(r.recurring?' · Mensuel':'')+(r.bankId?' · Banque':'')+(r.note?' · '+h(r.note):'')+'</span></td><td>'+h(dateName(r.date))+'</td><td class="amount-small '+(r.type==='income'?'positive':r.type==='saving'?'':'negative')+'">'+txAmount(r)+'</td><td><button class="pill '+(r.status==='done'?'done':'warn')+'" data-action="status" data-id="'+h(r.id)+'" title="Changer le statut">'+(r.estimated?'Estimé':r.status==='done'?'Réalisé':'Prévu')+'</button></td><td><div class="row-actions"><button data-action="status" data-id="'+h(r.id)+'" class="edit-symbol" aria-label="Changer le statut de '+h(r.title)+'">'+(r.status==='done'?'✓':'○')+'</button><button data-action="edit" data-id="'+h(r.id)+'" aria-label="Modifier '+h(r.title)+'"><span class="edit-label">Modifier</span><span class="edit-symbol">⋯</span></button></div></td></tr>').join('')+'</tbody></table></div>':'<div class="table-empty">'+empty(rows.length?'Aucun résultat':'Ton budget commence ici',rows.length?'Essaie un autre filtre.':'Ajoute tes revenus, ton loyer ou une première dépense.',rows.length?'':'add','Ajouter une opération')+'</div>')+'</section>'
 }
 function recurringView(){let rules=activeRules(month);return '<section class="card"><div class="card-head"><div><h2>Automatisations mensuelles</h2><p>Chaque règle crée une opération prévue à la date choisie.</p></div>'+button('+ Règle','add-rule','')+'</div><div class="section-list">'+(rules.length?rules.map(r=>'<div class="card rule-card"><div class="rule-info"><div class="rule-title">'+h(r.title)+'</div><p>'+h(types[r.type])+' · '+h(r.category)+' · le '+r.day+' de chaque mois</p><p>Depuis '+h(monthName(r.start))+(r.end?' · jusqu’à '+h(monthName(r.end)):'')+'</p></div><strong class="amount-small">'+money(r.amount)+'</strong><div class="row-actions"><button data-action="edit-rule" data-id="'+h(r.id)+'">Modifier</button><button data-action="stop-rule" data-id="'+h(r.id)+'">Arrêter</button></div></div>').join(''):empty('Pas encore de règle','Programme ton salaire, ton loyer ou un virement vers l’épargne.','add-rule','Créer une règle'))+'</div><p class="hint">Les opérations mensuelles sont prévues, pas confirmées. Tu peux modifier ou supprimer une occurrence sans changer les autres mois.</p></section>'}
 function yearView(){const y=month.slice(0,4);let series=Array.from({length:12},(_,i)=>{let m=y+'-'+String(i+1).padStart(2,'0'); return {m,...totals(getRows(m),true)}});
@@ -238,17 +304,19 @@ function savingsPage(){
   const cards=accounts.map(g=>{
    const balance=goalBalance(g.id),target=g.target,actual=g.snapshot&&monthOf(g.snapshot.date)<=month;
    return '<div class="saving-account"><div class="account-heading"><h3>'+h(g.title)+'</h3><button class="text-btn" data-action="edit-goal" data-id="'+h(g.id)+'" aria-label="Modifier '+h(g.title)+'">Modifier</button></div><div class="account-balance">'+money(balance)+'</div>'
-   +'<small class="source-label">'+(actual?'Solde saisi · '+h(dateName(g.snapshot.date)):goalGroup(g)==='la-poste'?'Solde estimé, abondement net inclus':'Solde calculé · virements réalisés')+'</small>'+(target?'<small>Objectif : '+money(target)+'</small><div class="progress-track"><div style="width:'+Math.min(100,balance/target*100)+'%"></div></div><small>'+Math.round(balance/target*100)+' % · '+(balance>=target?'Objectif atteint':money(target-balance)+' restant')+'</small>':'<small>Solde suivi, sans objectif fixé</small>')
+   +'<small class="source-label">'+(actual&&g.flowing?'Estimation depuis le '+h(g.snapshot.date):actual?'Solde saisi · '+h(dateName(g.snapshot.date)):goalGroup(g)==='la-poste'?'Solde estimé, abondement net inclus':'Solde calculé · virements réalisés')+'</small>'+(target?'<small>Objectif : '+money(target)+'</small><div class="progress-track"><div style="width:'+Math.min(100,balance/target*100)+'%"></div></div><small>'+Math.round(balance/target*100)+' % · '+(balance>=target?'Objectif atteint':money(target-balance)+' restant')+'</small>':'<small>Solde suivi, sans objectif fixé</small>')
+   +(goalGroup(g)==='trade-republic'?tradeLog(g):'')+(g.matchHistory?'<p class="hint">Abondement déjà inclus au '+h(g.matchHistory.date)+' · '+money(g.matchHistory.included)+'</p>':'')
    +'<div class="account-actions">'+button('Actualiser','update-balance','secondary small','data-id="'+h(g.id)+'"')+button('+ Virement','goal-transfer','secondary small','data-id="'+h(g.id)+'"')+'</div></div>';
   }).join('');
   return '<section class="card saving-group"><div class="group-heading"><span class="group-icon">'+icon(group.icon)+'</span><div><h2>'+h(group.label)+'</h2><small>'+h(group.description)+'</small></div></div><div class="group-total-label">Solde suivi</div><div class="group-total">'+money(sum)+'</div>'+cards+(!accounts.length?'<p class="group-empty">Ajoute un compte ou un placement pour suivre ton épargne ici.</p>':'')+button('+ Ajouter un compte','add-goal','secondary small account-add','data-group="'+h(group.id)+'"')+'</section>';
  }).join('');
- const unassigned=rows.filter(r=>r.type==='saving'&&(!r.goalId||!state.goals.some(g=>g.id===r.goalId))).reduce((sum,r)=>sum+r.amount,0);
+ const unassigned=rows.filter(r=>!reserveRow(r)&&r.type==='saving'&&(!r.goalId||!state.goals.some(g=>g.id===r.goalId))).reduce((sum,r)=>sum+r.amount,0);
  return header('Mon épargne','',monthPicker()+button('+ Compte','add-goal',''))
-  +'<div class="kpis"><div class="card kpi"><div class="kpi-top"><span class="indicator">◇</span>Prévu ce mois-ci</div><div class="amount">'+money(a.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">✓</span>Épargné ce mois-ci</div><div class="amount">'+money(b.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">↑</span>Total suivi</div><div class="amount">'+money(total)+'</div></div></div><div class="saving-groups">'+groups+'</div>'
+  +'<section class="card savings-note"><h2>Versements automatiques</h2>'+(state.goals.some(g=>g.flowing)?'<p>PEA et PEG · échéances estimées jusqu’à confirmation bancaire. Gère les montants dans Budget → Récurrences.</p>':button('Configurer PEA et PEG','setup-savings',''))+'<p class="hint">Classe les allers et retours de ta réserve en « Virement dépenses fixes » pour les exclure du budget.</p></section>'
+  +'<div class="kpis"><div class="card kpi"><div class="kpi-top"><span class="indicator">◇</span>Prévu ce mois-ci</div><div class="amount">'+money(a.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">✓</span>Épargne à date</div><div class="amount">'+money(b.saving)+'</div></div><div class="card kpi"><div class="kpi-top"><span class="indicator green">↑</span>Total suivi</div><div class="amount">'+money(total)+'</div></div></div><div class="saving-groups">'+groups+'</div>'
   +(unassigned?'<div class="notice savings-note"><span>'+money(unassigned)+' de virements ce mois-ci ne sont associés à aucun compte. Pour les catégoriser, modifie ces opérations dans le budget et sélectionne le compte associé.</span>'+button('Voir le budget','nav','secondary small','data-page="budget"')+'</div>':'')
   +pegPanel()+(typeof bankBalancesCard==='function'?bankBalancesCard():'')
-  +'<p class="hint savings-note">Les soldes saisis sont affichés à la date du relevé, sans ajouter les versements ou l’abondement une seconde fois. Sans relevé, le solde est estimé à partir du départ et des virements réalisés (abondement estimé pour le PEG). Les intérêts et variations de marché ne sont pas calculés. Les soldes bancaires synchronisés restent séparés du total manuel.</p>';
+  +'<p class="hint savings-note">Pour les plans automatiques, seuls les versements et abondements nets estimés après le relevé sont ajoutés. Sans relevé, le solde est estimé à partir du départ et des virements réalisés (abondement estimé pour le PEG). Les intérêts et variations de marché ne sont pas calculés. Les soldes bancaires synchronisés restent séparés du total manuel.</p>';
 }
 function tasksPage(){let tasks=state.tasks.filter(t=>taskFilter==='all'||(taskFilter==='done'?t.done:!t.done)).sort((a,b)=>Number(a.done)-Number(b.done)||(a.due||'9999').localeCompare(b.due||'9999'));
  return header('Ma to-do list','Tout ce que je ne veux pas oublier.',button('+ Nouvelle tâche','add-task',''))+'<div class="tabs">'+[['all','Toutes'],['open','À faire'],['done','Terminées']].map(([v,l])=>'<button class="tab '+(taskFilter===v?'active':'')+'" data-action="task-filter" data-value="'+v+'">'+l+'</button>').join('')+'</div><section class="card"><div class="card-head"><h2>Mes tâches</h2><small>'+state.tasks.filter(t=>t.done).length+' / '+state.tasks.length+' terminées</small></div>'+(tasks.length?tasks.map(t=>'<div class="task-row '+(t.done?'done':'')+'"><input type="checkbox" aria-label="Terminer '+h(t.title)+'" data-task="'+h(t.id)+'" '+(t.done?'checked':'')+'><div class="task-text"><strong>'+h(t.title)+'</strong><small>'+h(t.category)+(t.due?' · '+h(dateName(t.due)):'')+'</small></div><button class="text-btn" data-action="edit-task" data-id="'+h(t.id)+'">Modifier</button></div>').join(''):empty('Aucune tâche ici','Ajoute une tâche et une échéance si tu le souhaites.','add-task','Ajouter une tâche'))+'</section>';
@@ -279,6 +347,7 @@ function openTransaction(row=null,opts={}){
  onSubmit=fd=>{
   let t={id:row&&!row.recurring&&!opts.rule?row.id:uid(),type:fd.get('type'),title:fd.get('title').trim(),amount:cents(fd.get('amount')),date:fd.get('date'),category:fd.get('category').trim(),note:fd.get('note').trim(),goalId:fd.get('type')==='saving'?fd.get('goalId')||'':'',status:opts.rule?'planned':fd.get('status')};
   if(!t.title||!safeCategoryName(t.category)||!Number.isSafeInteger(t.amount)||t.amount<=0||!t.date)return err('Renseigne tous les champs requis.');
+   if(row?.scheduled)t.scheduled=true;
    if(row&&typeof bankLearn==='function')bankLearn(row,t);
   let m=monthOf(t.date);
   if(opts.rule){
@@ -327,7 +396,7 @@ function exportCSV(){if(!vaultIsOpen())return;if(!window.confirm('Le CSV contien
 function safeCategoryName(n){return typeof n==='string'&&n===n.trim()&&n.length>0&&n.length<=120&&!['__proto__','constructor','prototype'].includes(n)}
 function validColor(c){return typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)}
 function categoryEntries(type){
- const names=[...defaults[type],...(state.categories||[]).filter(c=>c.type===type).map(c=>c.name),...state.transactions.filter(t=>t.type===type).map(t=>t.category),...state.rules.filter(t=>t.type===type).map(t=>t.category),...Object.values(state.overrides).filter(t=>t&&t.type===type).map(t=>t.category),...(type==='expense'?Object.keys(state.limits):[])];
+ const names=['Virement dépenses fixes',...defaults[type],...(state.categories||[]).filter(c=>c.type===type).map(c=>c.name),...state.transactions.filter(t=>t.type===type).map(t=>t.category),...state.rules.filter(t=>t.type===type).map(t=>t.category),...Object.values(state.overrides).filter(t=>t&&t.type===type).map(t=>t.category),...(type==='expense'?Object.keys(state.limits):[])];
  return [...new Set(names)].filter(safeCategoryName).map((name,i)=>({name,type,color:(state.categories||[]).find(c=>c.type===type&&c.name===name)?.color||colors[i%colors.length],builtin:defaults[type].includes(name)}));
 }
 function categoryColor(type,name){return categoryEntries(type).find(c=>c.name===name)?.color||'#bba8b1'}
@@ -343,7 +412,7 @@ function saveCategory(type,name,color,oldName=''){
  state.categories=[...(state.categories||[]).filter(c=>!(c.type===type&&(c.name===name||c.name===oldName))),{type,name,color}];return true;
 }
 function categoryPage(){
- const rows=getRows(month),spent=Object.create(null);rows.filter(t=>t.type==='expense'&&t.status==='done').forEach(t=>spent[t.category]=(spent[t.category]||0)+t.amount);
+ const rows=getRows(month),spent=Object.create(null);rows.filter(t=>!reserveRow(t)&&t.type==='expense'&&t.status==='done').forEach(t=>spent[t.category]=(spent[t.category]||0)+t.amount);
  return '<div class="section-top"><div><h2>Mes catégories</h2><p>Personnalise le classement de tes opérations.</p></div>'+button('+ Catégorie','add-category','')+'</div><div class="category-grid">'+Object.entries(types).map(([type,label])=>'<section class="card"><div class="card-head"><div><h2>'+h(label)+(type==='saving'?'':'s')+'</h2><p>'+categoryEntries(type).length+' catégories</p></div></div>'+categoryEntries(type).map(c=>'<div class="catalog-row"><span class="catalog-icon" style="background:'+c.color+'"></span><div class="catalog-name"><strong>'+h(c.name)+'</strong>'+(type==='expense'?'<small>'+money(spent[c.name]||0)+' réalisé'+(Object.hasOwn(state.limits,c.name)?' · Budget '+money(state.limits[c.name]):'')+'</small>':'')+'</div>'+button('Modifier','edit-category','secondary small','data-type="'+type+'" data-name="'+h(c.name)+'"')+'</div>').join('')+'</section>').join('')+'</div>';
 }
 function openCategory(type='expense',oldName=''){
@@ -363,12 +432,12 @@ function pegGross(c,personal){
  let subtotal=0,previous=0;for(const t of c.tiers){subtotal+=Math.max(0,Math.min(personal,t.upTo)-previous)*t.rate/100;previous=t.upTo}
  return Math.min(c.cap,Math.round(subtotal));
 }
-function pegRows(until){const ids=new Set(state.goals.filter(g=>goalGroup(g)==='la-poste').map(g=>g.id));return allMonths(until).flatMap(m=>getRows(m).filter(r=>r.type==='saving'&&r.status==='done'&&ids.has(r.goalId))).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id))}
-function pegBreakdown(until=month){
+function pegRows(until){const ids=new Set(state.goals.filter(g=>goalGroup(g)==='la-poste').map(g=>g.id));return allMonths(until).flatMap(m=>getRows(m).filter(r=>!reserveRow(r)&&r.type==='saving'&&r.status==='done'&&ids.has(r.goalId))).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id))}
+function pegBreakdown(until=month,after=''){
  const years=Object.create(null),byGoal=Object.create(null);
  for(const r of pegRows(until)){
   const y=r.date.slice(0,4);if(Number(y)<2026&&!state.pegYears?.[y])continue;
-  const c=pegConfig(y),v=years[y]||(years[y]={personal:0,gross:0,net:0});let before=c.prior+v.personal;v.personal+=r.amount;const gross=pegGross(c,before+r.amount)-pegGross(c,before),net=Math.round(pegGross(c,before+r.amount)*c.net/100)-Math.round(pegGross(c,before)*c.net/100);v.gross+=gross;v.net+=net;byGoal[r.goalId]=(byGoal[r.goalId]||0)+net;
+  const c=pegConfig(y),v=years[y]||(years[y]={personal:0,gross:0,net:0});let before=c.prior+v.personal;v.personal+=r.amount;const gross=pegGross(c,before+r.amount)-pegGross(c,before),net=Math.round(pegGross(c,before+r.amount)*c.net/100)-Math.round(pegGross(c,before)*c.net/100);v.gross+=gross;v.net+=net;if(r.date>after)byGoal[r.goalId]=(byGoal[r.goalId]||0)+net;
  }
  return {years,byGoal};
 }
@@ -402,7 +471,7 @@ document.addEventListener('click',e=>{
  case 'add-rule':openTransaction(null,{rule:true});break;
  case 'edit':if(row)openTransaction(row);break;
  case 'delete-tx':if(row)confirmDelete(row);break;
- case 'status':if(row){let status=row.status==='done'?'planned':'done';if(row.recurring){let ov=state.overrides[row.id];state.overrides[row.id]={...row,...ov,status,id:row.id}}else state.transactions=state.transactions.map(t=>t.id===id?{...t,status}:t);save(status==='done'?'Opération confirmée':'Opération à confirmer');}break;
+ case 'status':if(row){let status=row.estimated?'done':row.status==='done'?'planned':'done';if(row.recurring){let ov=state.overrides[row.id];state.overrides[row.id]={...row,...ov,status,id:row.id}}else state.transactions=state.transactions.map(t=>t.id===id?{...t,status}:t);save(status==='done'?'Opération confirmée':'Opération à confirmer');}break;
  case 'edit-rule':{let r=state.rules.find(x=>x.id===id);if(r)openTransaction(r,{rule:true});break}
  case 'stop-rule':{let r=state.rules.find(x=>x.id===id);if(r){let from=r.start>month?r.start:month;confirmAction('Arrêter la règle','La règle sera arrêtée à partir de '+monthName(from)+'. Les mois précédents sont conservés.',()=>{stopRule(r.group,from);save('Règle arrêtée')});}break}
  case 'limits':openLimits();break;
@@ -410,6 +479,8 @@ document.addEventListener('click',e=>{
  case 'add-category':openCategory();break;
  case 'edit-category':openCategory(b.dataset.type,b.dataset.name);break;
  case 'delete-category':{let type=b.dataset.type,name=b.dataset.name;if(!defaults[type]?.includes(name)&&!categoryInUse(type,name)){state.categories=(state.categories||[]).filter(c=>!(c.type===type&&c.name===name));$('#dialog').close();save('Catégorie supprimée')}break;}
+ case 'setup-savings':setupSavings();break;
+ case 'trade-edit':tradeEdit(state.goals.find(g=>g.id===id),b.dataset.order);break;
  case 'peg-config':openPegConfig();break;
  case 'update-balance':openBalance(state.goals.find(x=>x.id===id));break;
  case 'year-prev':month=monthShift(month,-12);render();break;
