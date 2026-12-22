@@ -153,7 +153,7 @@ function validBackup(s){
  const tx=t=>base(t)&&date(t.date)&&['planned','done'].includes(t.status);
  const rule=r=>base(r)&&id(r.group)&&m(r.start)&&(!r.end||m(r.end)&&r.end>=r.start)&&Number.isInteger(r.day)&&r.day>=1&&r.day<=31;
  const arr=(x,f)=>Array.isArray(x)&&x.length<100000&&x.every(f), time=t=>txt(t,5)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
- return !!(s&&(!s.bank||(typeof validateBankBackup==='function'&&validateBankBackup(s.bank)))&&(!s.categories||arr(s.categories,c=>c&&type(c.type)&&safeCategoryName(c.name)&&validColor(c.color)))&&(!s.pegYears||typeof s.pegYears==='object'&&!Array.isArray(s.pegYears)&&Object.entries(s.pegYears).every(([y,c])=>/^\d{4}$/.test(y)&&validPegConfig(c)))&&s.app===APP&&s.version===VERSION&&arr(s.transactions,tx)&&arr(s.rules,rule)&&s.overrides&&typeof s.overrides==='object'&&!Array.isArray(s.overrides)&&Object.keys(s.overrides).length<100000&&Object.entries(s.overrides).every(([k,v])=>txt(k,160)&&/\|\d{4}-\d{2}$/.test(k)&&(v===null||tx(v)))&&arr(s.goals,g=>g&&(!g.matchHistory||(date(g.matchHistory.date)&&amt(g.matchHistory.included)))&&(g.etfOrders===undefined||validOrders(g.etfOrders))&&id(g.id)&&txt(g.title,120)&&amt(g.target)&&amt(g.initial)&&(!g.snapshot||(amt(g.snapshot.amount)&&date(g.snapshot.date)))&&(!g.group||SAVING_GROUPS.some(x=>x.id===g.group)))&&arr(s.tasks,t=>t&&id(t.id)&&txt(t.title,120)&&txt(t.category,120)&&(!t.due||date(t.due))&&typeof t.done==='boolean')&&arr(s.events,e=>e&&id(e.id)&&txt(e.title,120)&&txt(e.category,120)&&date(e.date)&&time(e.start)&&time(e.end)&&e.end>e.start)&&s.limits&&typeof s.limits==='object'&&!Array.isArray(s.limits)&&Object.entries(s.limits).every(([k,v])=>txt(k,120)&&amt(v))&&typeof s.demo==='boolean')
+ return !!(s&&(!s.bank||(typeof validateBankBackup==='function'&&validateBankBackup(s.bank)))&&(!s.categories||arr(s.categories,c=>c&&type(c.type)&&safeCategoryName(c.name)&&validColor(c.color)&&(c.symbol===undefined||typeof c.symbol==="string"&&Object.hasOwn(categorySymbols,c.symbol))))&&(!s.pegYears||typeof s.pegYears==='object'&&!Array.isArray(s.pegYears)&&Object.entries(s.pegYears).every(([y,c])=>/^\d{4}$/.test(y)&&validPegConfig(c)))&&s.app===APP&&s.version===VERSION&&arr(s.transactions,tx)&&arr(s.rules,rule)&&s.overrides&&typeof s.overrides==='object'&&!Array.isArray(s.overrides)&&Object.keys(s.overrides).length<100000&&Object.entries(s.overrides).every(([k,v])=>txt(k,160)&&/\|\d{4}-\d{2}$/.test(k)&&(v===null||tx(v)))&&arr(s.goals,g=>g&&(!g.matchHistory||(date(g.matchHistory.date)&&amt(g.matchHistory.included)))&&(g.etfOrders===undefined||validOrders(g.etfOrders))&&id(g.id)&&txt(g.title,120)&&amt(g.target)&&amt(g.initial)&&(!g.snapshot||(amt(g.snapshot.amount)&&date(g.snapshot.date)))&&(!g.group||SAVING_GROUPS.some(x=>x.id===g.group)))&&arr(s.tasks,t=>t&&id(t.id)&&txt(t.title,120)&&txt(t.category,120)&&(!t.due||date(t.due))&&typeof t.done==='boolean')&&arr(s.events,e=>e&&id(e.id)&&txt(e.title,120)&&txt(e.category,120)&&date(e.date)&&time(e.start)&&time(e.end)&&e.end>e.start)&&s.limits&&typeof s.limits==='object'&&!Array.isArray(s.limits)&&Object.entries(s.limits).every(([k,v])=>txt(k,120)&&amt(v))&&typeof s.demo==='boolean')
 }
 const reserveRow=r=>/^virements? (?:pour )?(?:les )?depenses fixes?$/.test(String(r.category).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z]+/g,' ').trim());
 function setupSavings(){
@@ -303,9 +303,10 @@ function budgetVisuals(rows){
 function txAmount(t){return (t.type==='income'?'+':'−')+money(t.amount)}
 function txTable(rows){
  let shown=rows.filter(r=>(filter==='all'||filter===r.type||filter===r.status)&&(r.title+' '+r.category+' '+r.note).toLowerCase().includes(search.toLowerCase()));
+ const badges=new Map(Object.keys(types).flatMap(type=>categoryEntries(type).map(c=>[type+'|'+c.name,categoryBadge(c)])));
  let filters=[['all','Toutes'],['income','Revenus'],['expense','Dépenses'],['saving','Épargne'],['planned','À confirmer']];
  return '<section class="card table-card"><div class="card-head"><div><h2>Mes opérations</h2><p>'+rows.length+' opération'+(rows.length===1?'':'s')+' ce mois-ci</p></div>'+button('+ Ajouter','add','secondary small')+'</div><div class="filter-bar">'+filters.map(([v,l])=>'<button class="chip '+(filter===v?'active':'')+'" data-action="filter" data-value="'+v+'">'+l+'</button>').join('')+'<input class="filter-search" aria-label="Rechercher une opération" placeholder="Rechercher…" id="search" value="'+h(search)+'"></div>'
- +(shown.length?'<div class="table-wrap"><table><thead><tr><th>Libellé</th><th>Date</th><th>Montant</th><th>Statut</th><th></th></tr></thead><tbody>'+shown.map(r=>'<tr><td><span class="tx-label">'+h(r.title)+'</span><span class="tx-sub">'+h(r.category)+(reserveRow(r)?' · Hors budget':'')+' · '+h(dateName(r.date))+(r.recurring?' · Mensuel':'')+(r.bankId?' · Banque':'')+(r.note?' · '+h(r.note):'')+'</span></td><td>'+h(dateName(r.date))+'</td><td class="amount-small '+(r.type==='income'?'positive':r.type==='saving'?'':'negative')+'">'+txAmount(r)+'</td><td><button class="pill '+(r.status==='done'?'done':'warn')+'" data-action="status" data-id="'+h(r.id)+'" title="Changer le statut">'+(r.estimated?'Estimé':r.status==='done'?'Réalisé':'Prévu')+'</button></td><td><div class="row-actions"><button data-action="status" data-id="'+h(r.id)+'" class="edit-symbol" aria-label="Changer le statut de '+h(r.title)+'">'+(r.status==='done'?'✓':'○')+'</button><button data-action="edit" data-id="'+h(r.id)+'" aria-label="Modifier '+h(r.title)+'"><span class="edit-label">Modifier</span><span class="edit-symbol">⋯</span></button></div></td></tr>').join('')+'</tbody></table></div>':'<div class="table-empty">'+empty(rows.length?'Aucun résultat':'Ton budget commence ici',rows.length?'Essaie un autre filtre.':'Ajoute tes revenus, ton loyer ou une première dépense.',rows.length?'':'add','Ajouter une opération')+'</div>')+'</section>'
+ +(shown.length?'<div class="table-wrap"><table><thead><tr><th>Libellé</th><th>Date</th><th>Montant</th><th>Statut</th><th></th></tr></thead><tbody>'+shown.map(r=>'<tr><td><span style="display:flex;align-items:center;gap:12px;line-height:1.4">'+(badges.get(r.type+'|'+r.category)||'')+'<span style="min-width:0;overflow-wrap:anywhere"><span class="tx-label">'+h(r.title)+'</span><span class="tx-sub">'+h(r.category)+(reserveRow(r)?' · Hors budget':'')+' · '+h(dateName(r.date))+(r.recurring?' · Mensuel':'')+(r.bankId?' · Banque':'')+(r.note?' · '+h(r.note):'')+'</span></span></span></td><td>'+h(dateName(r.date))+'</td><td class="amount-small '+(r.type==='income'?'positive':r.type==='saving'?'':'negative')+'">'+txAmount(r)+'</td><td><button class="pill '+(r.status==='done'?'done':'warn')+'" data-action="status" data-id="'+h(r.id)+'" title="Changer le statut">'+(r.estimated?'Estimé':r.status==='done'?'Réalisé':'Prévu')+'</button></td><td><div class="row-actions"><button data-action="status" data-id="'+h(r.id)+'" class="edit-symbol" aria-label="Changer le statut de '+h(r.title)+'">'+(r.status==='done'?'✓':'○')+'</button><button data-action="edit" data-id="'+h(r.id)+'" aria-label="Modifier '+h(r.title)+'"><span class="edit-label">Modifier</span><span class="edit-symbol">⋯</span></button></div></td></tr>').join('')+'</tbody></table></div>':'<div class="table-empty">'+empty(rows.length?'Aucun résultat':'Ton budget commence ici',rows.length?'Essaie un autre filtre.':'Ajoute tes revenus, ton loyer ou une première dépense.',rows.length?'':'add','Ajouter une opération')+'</div>')+'</section>'
 }
 function recurringView(){let rules=activeRules(month);return '<section class="card"><div class="card-head"><div><h2>Automatisations mensuelles</h2><p>Chaque règle crée une opération prévue à la date choisie.</p></div>'+button('+ Règle','add-rule','')+'</div><div class="section-list">'+(rules.length?rules.map(r=>'<div class="card rule-card"><div class="rule-info"><div class="rule-title">'+h(r.title)+'</div><p>'+h(types[r.type])+' · '+h(r.category)+' · le '+r.day+' de chaque mois</p><p>Depuis '+h(monthName(r.start))+(r.end?' · jusqu’à '+h(monthName(r.end)):'')+'</p></div><strong class="amount-small">'+money(r.amount)+'</strong><div class="row-actions"><button data-action="edit-rule" data-id="'+h(r.id)+'">Modifier</button><button data-action="stop-rule" data-id="'+h(r.id)+'">Arrêter</button></div></div>').join(''):empty('Pas encore de règle','Programme ton salaire, ton loyer ou un virement vers l’épargne.','add-rule','Créer une règle'))+'</div><p class="hint">Les opérations mensuelles sont prévues, pas confirmées. Tu peux modifier ou supprimer une occurrence sans changer les autres mois.</p></section>'}
 function yearView(){const y=month.slice(0,4);let series=Array.from({length:12},(_,i)=>{let m=y+'-'+String(i+1).padStart(2,'0'); return {m,...totals(getRows(m),true)}});
@@ -412,13 +413,51 @@ function exportCSV(){if(!vaultIsOpen())return;if(!window.confirm('Le CSV contien
 /* Catégories personnalisées et épargne — aucune donnée bancaire requise. */
 function safeCategoryName(n){return typeof n==='string'&&n===n.trim()&&n.length>0&&n.length<=120&&!['__proto__','constructor','prototype'].includes(n)}
 function validColor(c){return typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)}
+const categorySymbols={
+ wallet:'Portefeuille',briefcase:'Travail',home:'Logement',cart:'Courses',train:'Transport',calendar:'Abonnements',piggy:'Épargne',chart:'Placement',gift:'Cadeau',heart:'Santé',cup:'Café',food:'Restaurant',bag:'Shopping',sun:'Vacances',swap:'Virement',music:'Loisirs'
+};
+Object.assign(iconPaths,{
+ home:'<path d="M3 10 12 3l9 7v9q0 2-2 2h-4v-7H9v7H5q-2 0-2-2Z"/>',
+ cart:'<path d="M2 4h3l3 12h11l3-9H6M10 19v1m8-1v1"/>',
+ train:'<rect x="5" y="2" width="14" height="16" rx="4"/><path d="M5 10h14M9 14h.1M15 14h.1M9 18l-3 4m9-4 3 4"/>',
+ gift:'<path d="M3 8h18v5H3zM5 13v8h14v-8M12 8v13M12 8C1 8 8-4 12 8c4-12 11 0 0 0Z"/>',
+ heart:'<path d="M12 21C-8 8 8-2 12 7c4-9 20 1 0 14Z"/>',
+ cup:'<path d="M3 8h14v5a7 7 0 0 1-14 0ZM17 9h2a3 3 0 0 1 0 6h-2M7 3v2m6-2v2"/>',
+ food:'<path d="M4 3v6a3 3 0 0 0 6 0V3M7 3v18M19 3q-5 4-5 11h5V3v18"/>',
+ bag:'<path d="M5 7h14l2 14H3ZM9 10V6a3 3 0 0 1 6 0v4"/>',
+ sun:'<circle cx="12" cy="12" r="5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>',
+ swap:'<path d="M3 8h18l-5-5M21 16H3l5 5"/>',
+ music:'<path d="M9 17V6l11-3v12"/><ellipse cx="6" cy="17" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/>'
+});
+function symbolFor(type,name){
+ if(reserveRow({category:name}))return 'swap';
+ const labels=new Map([['Salaire','briefcase'],['Logement','home'],['Charges communes','home'],['Courses','cart'],['Restaurants','food'],['Transport','train'],['Abonnements','calendar'],['Santé','heart'],['Shopping','bag'],['Loisirs','music'],['Vacances','sun'],['PEA','chart'],['PEG','chart']]);
+ return labels.get(name)||(type==='saving'?'piggy':'wallet');
+}
+function categoryBadge(c){
+ const color=validColor(c.color)?c.color:'#777777';
+ const symbol=Object.hasOwn(categorySymbols,c.symbol)?c.symbol:'wallet';
+ return '<span aria-hidden="true" style="display:inline-grid;place-items:center;flex:none;width:36px;height:36px;border-radius:13px;background:'+color+'30;color:color-mix(in srgb,'+color+' 56%,black)">'+icon(symbol)+'</span>';
+}
+function symbolPicker(selected){
+ if(typeof document.createElement==='function'&&!$('#joy-choice-style')){
+  const style=document.createElement('style');style.id='joy-choice-style';
+  style.textContent='.joy-choice{position:relative;display:grid;place-items:center;min-height:48px;cursor:pointer;border-radius:14px;background:#f3f4f6;color:#242429}.joy-choice svg{width:24px;height:24px}.joy-choice input[type=radio]{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}.joy-choice:has(:checked){background:#ffda12;box-shadow:inset 0 0 0 2px #242429}.joy-choice:focus-within{outline:2px solid #006e75;outline-offset:2px}';
+  document.head.append(style);
+ }
+ return '<fieldset style="border:0;padding:0;margin:16px 0"><legend style="margin-bottom:10px;font-weight:600">Icône</legend><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(46px,1fr));gap:8px">'+Object.entries(categorySymbols).map(([k,label])=>'<label class="joy-choice" title="'+label+'"><input type="radio" name="symbol" value="'+k+'" aria-label="'+label+'" '+(selected===k?'checked':'')+'>'+icon(k)+'</label>').join('')+'</div></fieldset>';
+}
+
 function categoryEntries(type){
  const names=['Virement dépenses fixes',...defaults[type],...(state.categories||[]).filter(c=>c.type===type).map(c=>c.name),...state.transactions.filter(t=>t.type===type).map(t=>t.category),...state.rules.filter(t=>t.type===type).map(t=>t.category),...Object.values(state.overrides).filter(t=>t&&t.type===type).map(t=>t.category),...(type==='expense'?Object.keys(state.limits):[])];
- return [...new Set(names)].filter(safeCategoryName).map((name,i)=>({name,type,color:(state.categories||[]).find(c=>c.type===type&&c.name===name)?.color||colors[i%colors.length],builtin:defaults[type].includes(name)}));
+ return [...new Set(names)].filter(safeCategoryName).map((name,i)=>({name,type,symbol:(state.categories||[]).find(c=>c.type===type&&c.name===name)?.symbol||symbolFor(type,name),color:(state.categories||[]).find(c=>c.type===type&&c.name===name)?.color||colors[i%colors.length],builtin:defaults[type].includes(name)||reserveRow({category:name})}));
 }
 function categoryColor(type,name){return categoryEntries(type).find(c=>c.name===name)?.color||'#bba8b1'}
 function categoryInUse(type,name){return [...state.transactions,...state.rules,...Object.values(state.overrides).filter(Boolean)].some(t=>t.type===type&&t.category===name)||type==='expense'&&Object.hasOwn(state.limits,name)||Object.values(state.bank?.learned||{}).some(t=>t.type===type&&t.category===name)}
-function saveCategory(type,name,color,oldName=''){
+function saveCategory(type,name,color,oldName='',symbol){
+ if(!Object.hasOwn(types,type))return false;
+ symbol=symbol??categoryEntries(type).find(c=>c.name===oldName)?.symbol??symbolFor(type,name);
+ if(typeof symbol!=='string'||!Object.hasOwn(categorySymbols,symbol))return false;
  if(!Object.hasOwn(types,type)||!safeCategoryName(name)||!validColor(color))return false;
  if(name!==oldName&&categoryEntries(type).some(c=>c.name.toLocaleLowerCase('fr')===name.toLocaleLowerCase('fr')&&c.name!==oldName))return false;
  if(oldName&&oldName!==name){
@@ -426,19 +465,19 @@ function saveCategory(type,name,color,oldName=''){
   for(const t of [...state.transactions,...state.rules,...Object.values(state.overrides).filter(Boolean),...Object.values(state.bank?.learned||{})])if(t.type===type&&t.category===oldName)t.category=name;
   if(type==='expense'&&Object.hasOwn(state.limits,oldName)){const v=state.limits[oldName];delete state.limits[oldName];Object.defineProperty(state.limits,name,{value:v,enumerable:true,writable:true,configurable:true})}
  }
- state.categories=[...(state.categories||[]).filter(c=>!(c.type===type&&(c.name===name||c.name===oldName))),{type,name,color}];return true;
+ state.categories=[...(state.categories||[]).filter(c=>!(c.type===type&&(c.name===name||c.name===oldName))),{type,name,color,symbol}];return true;
 }
 function categoryPage(){
  const rows=getRows(month),spent=Object.create(null);rows.filter(t=>!reserveRow(t)&&t.type==='expense'&&t.status==='done').forEach(t=>spent[t.category]=(spent[t.category]||0)+t.amount);
- return '<div class="section-top"><div><h2>Mes catégories</h2><p>Personnalise le classement de tes opérations.</p></div>'+button('+ Catégorie','add-category','')+'</div><div class="category-grid">'+Object.entries(types).map(([type,label])=>'<section class="card"><div class="card-head"><div><h2>'+h(label)+(type==='saving'?'':'s')+'</h2><p>'+categoryEntries(type).length+' catégories</p></div></div>'+categoryEntries(type).map(c=>'<div class="catalog-row"><span class="catalog-icon" style="background:'+c.color+'"></span><div class="catalog-name"><strong>'+h(c.name)+'</strong>'+(type==='expense'?'<small>'+money(spent[c.name]||0)+' réalisé'+(Object.hasOwn(state.limits,c.name)?' · Budget '+money(state.limits[c.name]):'')+'</small>':'')+'</div>'+button('Modifier','edit-category','secondary small','data-type="'+type+'" data-name="'+h(c.name)+'"')+'</div>').join('')+'</section>').join('')+'</div>';
+ return '<div class="section-top"><div><h2>Mes catégories</h2><p>Personnalise le classement de tes opérations.</p></div>'+button('+ Catégorie','add-category','')+'</div><div class="category-grid">'+Object.entries(types).map(([type,label])=>'<section class="card"><div class="card-head"><div><h2>'+h(label)+(type==='saving'?'':'s')+'</h2><p>'+categoryEntries(type).length+' catégories</p></div></div>'+categoryEntries(type).map(c=>'<div class="catalog-row">'+categoryBadge(c)+'<div class="catalog-name"><strong>'+h(c.name)+'</strong>'+(type==='expense'?'<small>'+money(spent[c.name]||0)+' réalisé'+(Object.hasOwn(state.limits,c.name)?' · Budget '+money(state.limits[c.name]):'')+'</small>':'')+'</div>'+button('Modifier','edit-category','secondary small','data-type="'+type+'" data-name="'+h(c.name)+'"')+'</div>').join('')+'</section>').join('')+'</div>';
 }
 function openCategory(type='expense',oldName=''){
  const old=categoryEntries(type).find(c=>c.name===oldName);
- dialog(old?'Modifier une catégorie':'Nouvelle catégorie',(old?'<p class="hint">'+h(types[type])+(old.builtin?' · Catégorie standard, couleur modifiable':'')+'</p>':select('Type','type',Object.entries(types),type))+field('Nom','name','text',old?.name||'','required maxlength="120" '+(old?.builtin?'readonly':''))+field('Couleur','color','color',old?.color||'#c47799')+'<p class="hint">Les catégories personnalisées apparaissent aussi lors de la saisie des opérations.</p>','Enregistrer');
+ dialog(old?'Modifier une catégorie':'Nouvelle catégorie',(old?'<p class="hint">'+h(types[type])+(old.builtin?' · Icône et couleur modifiables':'')+'</p>':select('Type','type',Object.entries(types),type))+field('Nom','name','text',old?.name||'','required maxlength="120" '+(old?.builtin?'readonly':''))+field('Couleur','color','color',old?.color||'#007f78')+symbolPicker(old?.symbol||'wallet')+'<p class="hint">Les catégories personnalisées apparaissent aussi lors de la saisie des opérations.</p>','Enregistrer');
  if(old&&!old.builtin&&!categoryInUse(type,old.name)){
   const footer=$('#dialog').querySelector('.dialog-footer');const b=document.createElement('button');b.type='button';b.className='btn secondary delete';b.dataset.action='delete-category';b.dataset.type=type;b.dataset.name=old.name;b.textContent='Supprimer';footer.prepend(b);
  }
- onSubmit=fd=>{const t=old?type:fd.get('type'),name=fd.get('name').trim(),color=fd.get('color');if(!saveCategory(t,name,color,oldName))return err('Choisis un nom unique et une couleur valide.');$('#dialog').close();save('Catégorie enregistrée')};
+ onSubmit=fd=>{const t=old?type:fd.get('type'),name=fd.get('name').trim(),color=fd.get('color');if(!saveCategory(t,name,color,oldName,fd.get('symbol')))return err('Choisis un nom unique et une couleur valide.');$('#dialog').close();save('Catégorie enregistrée')};
 }
 function pegConfig(year){
  const base={prior:0,tiers:[{upTo:40000,rate:35},{upTo:80000,rate:25},{upTo:920000,rate:15}],cap:150000,net:90.3};
