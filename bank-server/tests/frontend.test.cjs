@@ -62,3 +62,30 @@ test("consent navigation uses exact provider HTTPS origins and rejects arbitrary
  const r=run(`globalThis.result=["https://auth.enablebanking.com/ais/start","https://tilisy.enablebanking.com/ais/start","https://enablebanking.com/ais/start","https://tilisy-sandbox.enablebanking.com/ais/start","https://tilisy-sandbox.enablebanking.com.evil.example/ais/start","https://tilisy.enablebanking.com.evil.example/ais/start","https://evil.enablebanking.com/ais/start","http://tilisy.enablebanking.com/ais/start","https://tilisy.enablebanking.com:444/ais/start","https://evil@tilisy.enablebanking.com/ais/start","javascript:alert(1)",null].map(x=>!!consentUrl(x));`);
  assert.deepEqual(r,[true,true,true,true,false,false,false,false,false,false,false,false]);
 });
+
+test("reserve covers scheduled charges once, with neutral reimbursement and reversible classification",()=>{
+ const r=run(`
+ const day=today(),period=monthOf(day);
+ function add(title,type,amount,extra={}){
+  state.transactions.push({id:uid(),title,category:title,type,amount,date:day,note:'',status:'done',...extra});
+ }
+ add('Salaire','income',100000);
+ add('Livret','saving',20000);
+ add('Plan','expense',15000,{scheduled:true,status:'planned'});
+ function classify(title,mode){
+  const list=payCycle().entries.filter(t=>!t.scheduled&&t.category!=='Salaire').reverse();
+  manageReserve();
+  onSubmit({get:name=>name==='reserve'+list.findIndex(t=>t.title===title)?mode:null});
+ }
+ classify('Livret','fund');
+ const first=payCycle();
+ state.transactions[2].status='done';
+ add('Retour','income',15000);classify('Retour','return');
+ const second=payCycle();
+ add('Extra','expense',5000);classify('Extra','bill');
+ const last=payCycle(),monthly=totals(getRows(period),true);
+ classify('Livret','normal');
+ globalThis.result=[first.left,first.extra,second.left,last.left,last.extra,monthly.saving,monthly.income,state.transactions[1].category,validBackup(state)];
+ `);
+ assert.deepEqual(r,[80000,5000,80000,80000,0,0,100000,'Livret',true]);
+});
