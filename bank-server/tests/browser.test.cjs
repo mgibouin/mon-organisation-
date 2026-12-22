@@ -46,6 +46,9 @@ const server=createServer(async(req,res)=>{
   await page.locator("#vault-password").fill(pass);
   await page.locator("#vault-confirm").fill(pass);
   await page.locator("#vault-submit").click();
+  await page.locator(".joy-home .joy-meter").waitFor();
+  await page.locator('#mobile-nav [data-page="budget"]').click();
+  await page.locator('[data-action="tab"][data-value="month"]').click();
   await page.getByText("Mes comptes bancaires",{exact:true}).waitFor();
   const decrypted=async()=>{
     await page.waitForFunction(()=>vault.pending()===0);
@@ -95,6 +98,9 @@ const server=createServer(async(req,res)=>{
   assert.equal(await page.locator("#joy-app").isVisible(),false);
   await page.locator("#vault-password").fill(pass);
   await page.locator("#vault-submit").click();
+  await page.locator(".joy-home .joy-meter").waitFor();
+  await page.locator('#mobile-nav [data-page="budget"]').click();
+  await page.locator('[data-action="tab"][data-value="month"]').click();
   await page.getByText("Mes comptes bancaires",{exact:true}).waitFor();
   assert.equal((await decrypted()).transactions.length,4);
   assert.equal(await page.evaluate(()=>localStorage.getItem("mon-carnet-v1")),null);
