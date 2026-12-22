@@ -194,12 +194,13 @@ function bankReview(){
   dialog('Opération à vérifier · '+entries.length+' restante(s)', '<p><strong>'+h(t.title)+'</strong> · '+(t.direction==='credit'?'+':'−')+money(t.amount)+'</p><p class="hint">'+h(t.date)+' · '+h(t.source)+'</p>'+
     '<p class="hint">'+(matches.length?'Une opération de montant similaire existe déjà. Tu peux l’associer plutôt que la compter deux fois.':'Ce mouvement peut être un transfert entre comptes. Choisis comment le traiter.')+'</p>'+
     select('Action','decision',[['new','Importer comme nouvelle opération'],...matches.map(r=>['match:'+r.id,'Associer à '+r.title+' · '+r.date+' · '+r.category]),['ignore','Ignorer (transfert interne / doublon)']],matches.length?'match:'+matches[0].id:'new')+
-    select('Type si nouvel import','type',Object.entries(types),suggested.type)+field('Catégorie si nouvel import','category','text',suggested.category,'required maxlength="120"'),'Valider');
+    '<fieldset id="review-new" '+(matches.length?'hidden disabled':'')+'>'+
+    select('Type','type',Object.entries(types),suggested.type)+'<div id="tx-category">'+transactionCategory(suggested.type,suggested.category)+'</div></fieldset>','Valider');
   onSubmit=fd=>{
     const action=String(fd.get('decision')),b=bankData();
     if(action==='new'){
-      const cat=String(fd.get('category')).trim(),type=String(fd.get('type'));
-      if(!cat||!Object.hasOwn(types,type))return err('Choisis une catégorie.');
+      const cat=String(fd.get(fd.has('newCategory')?'newCategory':'category')||'').trim(),type=String(fd.get('type'));
+      if(!applyTransactionCategory(fd,type,cat))return false;
       const choice={type,category:cat};bankAdd(t,t.source,choice);
       if(bankNorm(t.title)!=='operation bancaire')b.learned[bankMerchant(t)]=choice;
     }else if(action==='ignore'){b.seen[t.id]=true;delete b.review[t.id]}
