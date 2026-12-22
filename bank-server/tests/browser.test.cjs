@@ -80,7 +80,10 @@ const server=createServer(async(req,res)=>{
   assert.equal(state.bank.seen[bid(3)],true);
   // Change imported Lidl category; check automatic learning on the following import.
   await page.locator('[data-action="edit"][data-id="'+bid(2)+'"]').click();
-  await page.locator("#f-category").fill("Courses maison");
+  await page.locator("#f-category").selectOption("Courses");
+  await page.locator('[data-action="tx-category"]').click();
+  await page.locator("#f-newCategory").fill("Courses maison");
+  await page.locator('#tx-create [value="cart"]').check();
   await page.getByRole("button",{name:"Enregistrer",exact:true}).click();
   transactions.push(tx(5,"Lidl",1600,"Courses","5411"));
   await page.getByRole("button",{name:"Actualiser"}).click();
