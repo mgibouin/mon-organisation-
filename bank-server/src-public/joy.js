@@ -99,7 +99,7 @@ async function vaultOpen(e){
   catch(e){if(exists)throw Error(await vaultFailureMessage(e,secret,original));throw Error('Création impossible. Vérifie la phrase (16 caractères min.) et ferme les autres onglets Joy. Les données existantes sont conservées.');}
   storageOK=true;vaultActive=true;vaultEpoch++;vaultLastActivity=Date.now();
   $('#vault-screen').hidden=true;$('#joy-app').hidden=false;error.textContent='';
-  render();if(typeof cloudInit==='function'){await cloudInit();cloudStart()}if(typeof bankInit==='function')bankInit();
+  render();if(typeof cloudInit==='function'){await cloudInit();cloudStart()}const returningFromBank=location.hash.startsWith('#joy-bank=');if(typeof bankInit==='function')bankInit();if(!returningFromBank)monthlyTradeReminder();
  }catch(e){error.textContent=e.message||'Impossible de déverrouiller Joy.';if(vault?.isOpen()&&!vaultActive)vault.close()}
  finally{secret='';confirmation='';vaultBusy=false;submit.disabled=false}
 }
@@ -140,7 +140,7 @@ function vaultStartup(){
  for(const event of ['pointerdown','keydown','touchstart'])document.addEventListener(event,activity,{passive:true});
  const idle=()=>{if(vaultIsOpen()&&Date.now()-vaultLastActivity>=10*60000)vaultLock()};
  setInterval(idle,15000);
- document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')idle()});
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){idle();monthlyTradeReminder()}});
  window.addEventListener('pagehide',()=>{if(vaultActive)$('#joy-app').hidden=true});
  window.addEventListener('pageshow',e=>{if(e.persisted&&vaultActive)vaultLock()});
  window.addEventListener('beforeunload',e=>{if(vault?.pending()||vaultIsOpen()&&!storageOK){e.preventDefault();e.returnValue=''}});
@@ -192,6 +192,23 @@ function setupSavings(){
   dialog('Vérifier mes versements',preview+'<p class="hint">Simulation dans Joy uniquement. Les montants sont estimés à échéance. Associe les débits bancaires proposés pour les confirmer. Vérifie les opérations déjà saisies.</p>','Activer');
   onSubmit=()=>{if(before!==JSON.stringify(state)||!validBackup(next))return err('Données modifiées ou invalides. Rouvre la configuration.');state=next;$('#dialog').close();save('Versements programmés dans Joy')};
  };
+}
+let reminderSeen='';
+function monthlyTradeReminder(){
+ if(!vaultIsOpen()||state.demo||document.visibilityState==='hidden'||$('#dialog').open)return;
+ const date=today(),period=monthOf(date),key='joy-monthly-prompt-v1';
+ if(date.slice(8)<'02'||reminderSeen===period)return;
+ try{if(localStorage.getItem(key)===period)return}catch{}
+ const goal=state.goals.find(g=>goalGroup(g)==='trade-republic'&&
+  !(g.etfOrders||[]).some(order=>monthOf(order.date)===period)&&
+  getRows(period).some(r=>r.goalId===g.id&&r.type==='saving'&&!reserveRow(r)&&r.recurring&&r.date<=date));
+ if(!goal)return;
+ dialog('Ton achat Trade Republic','<p><strong>'+h(monthName(period))+' · '+h(goal.title)+'</strong></p><p>Ton achat MSCI World Swap a été exécuté ? Renseigne le montant investi et le prix par part ou la quantité achetée.</p><p class="hint">Si tu attends encore l’avis, retrouve la saisie dans Épargne → MSCI World Swap. Aucun nouveau débit ne sera ajouté.</p>','Saisir l’achat');
+ const dismiss=$('#dialog .dialog-footer [data-action="close"]');
+ if(dismiss)dismiss.textContent='Plus tard';
+ onSubmit=()=>{const current=state.goals.find(g=>g.id===goal.id);$('#dialog').close();if(current)tradeEdit(current)};
+ reminderSeen=period;
+ try{localStorage.setItem(key,period)}catch{}
 }
 function tradeLog(g){
  const orders=g.etfOrders||[];
