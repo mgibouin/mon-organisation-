@@ -23,9 +23,9 @@ function bankCategorize(t){
   if(learned&&['income','expense','saving'].includes(learned.type)&&typeof learned.category==='string'&&learned.category)return learned;
   const text=bankNorm(t.title+' '+t.detail),m=String(t.mcc||'');
   if(t.direction==='credit'){
+    if(/\b(remboursements?|cpam|refund)\b/.test(text))return {type:'income',category:'Remboursements'};
     if(/\b(salaire|paie|urssaf|laposte|la poste)\b/.test(text))return {type:'income',category:'Salaire'};
     if(/\b(caf|apl|allocations)\b/.test(text))return {type:'income',category:'Aides'};
-    if(/\b(remboursement|cpam|refund)\b/.test(text))return {type:'income',category:'Remboursements'};
     return {type:'income',category:'Autres revenus'};
   }
   if(/\b(livret|epargne|pea|peg|trade republic)\b/.test(text))return {type:'saving',category:'Autre épargne'};
@@ -57,6 +57,8 @@ function validateBankBackup(b){
   return (b.primary===undefined||b.primary===''||aid(b.primary))&&
     (b.from===undefined||/^\d{4}-\d{2}-\d{2}$/.test(b.from))&&ts(b.lastSync)&&ts(b.lastAttempt)&&
     (b.pegMatch===undefined||(b.pegMatch&&txt(b.pegMatch.title,120)&&txt(b.pegMatch.group,150)&&txt(b.pegMatch.goalId,150)&&txt(b.pegMatch.account,64)&&Number.isSafeInteger(b.pegMatch.amount)&&b.pegMatch.amount>0))&&
+    (b.preview===undefined||(b.preview&&aid(b.preview.account)&&/^\d{4}-\d{2}-\d{2}$/.test(b.preview.day)&&Number.isFinite(Date.parse(b.preview.day))&&
+      Array.isArray(b.preview.rows)&&b.preview.rows.length<=1000&&b.preview.rows.every(validPreview)&&typeof b.preview.hasBalance==='boolean'))&&
     obj(b.seen,(k,v)=>bid(k)&&v===true)&&
     obj(b.learned,(k,v)=>/^(debit|credit)\|[a-z ]{0,100}$/.test(k)&&v&&['income','expense','saving'].includes(v.type)&&txt(v.category,120)&&txt(v.goalId||'',150),10000)&&
     obj(b.ignored,(k,v)=>bid(k)&&bankValidTx(v)&&v.id===k&&txt(v.source,250),10000)&&
@@ -123,11 +125,30 @@ function bankImport(transactions,source){
   }
   return {imported,reviews};
 }
+function validPreview(t){
+  return !!t&&typeof t.title==='string'&&t.title.length<=120&&/^\d{4}-\d{2}-\d{2}$/.test(t.date)&&Number.isFinite(Date.parse(t.date))&&Number.isSafeInteger(t.amount)&&t.amount>0&&t.amount<=1e12;
+}
+function replacePreview(b,account,data){
+  delete b.preview;
+  if(!Array.isArray(data.pendingDebits)||data.pendingDebits.length>1000||!data.pendingDebits.every(validPreview))return;
+  b.preview={account,day:today(),hasBalance:Number.isSafeInteger(data.balance?.amount),rows:data.pendingDebits};
+}
+function bankCheck(){
+  const c=payCycle(),check=c.check;
+  if(!check)return '';
+  const row=(name,n)=>'<div class="joy-between"><span>'+h(name)+'</span><strong>'+money(n)+'</strong></div>';
+  let body=check.delta===null?'<p>Solde comparable indisponible. Actualise le compte.</p>':
+    row('Compte estimé par Joy',check.expected)+row(check.available?'Disponible bancaire':'Solde comptabilisé',check.actual)+
+    '<p class="hint">Le calcul part du report et des opérations réalisées du cycle, virements internes inclus. Les échéances futures restent à part.'+(check.available?' Les paiements en attente sont supposés déduits par la banque.':'')+'</p>'+
+    (!check.anchored?'<p class="hint">Solde avant la paie inconnu. Joy part de zéro. Vérifie « Report du solde ».</p>':'')+
+    (check.review?'<p class="hint">Des opérations restent à vérifier.</p>':'');
+  return '<details style="margin:12px 0"><summary>'+ (check.delta===null?'Rapprochement bancaire':check.delta?'Écart estimé · '+money(check.delta):'Soldes concordants')+'</summary>'+body+'</details>';
+}
 function bankCard(){
   if(bankBlocked)return '<section class="card" style="margin-bottom:16px"><h2>Mes comptes bancaires</h2><p class="hint">Espace privé en préparation · connexion bancaire réelle désactivée. Ne saisis aucune donnée réelle pour ces tests.</p></section>';
   const b=bankData(),pending=Object.keys(b.review).length;
   const status=(bankMode==='SANDBOX'?'Mode test · données fictives · ':'')+(bankBusy?'Synchronisation en cours…':b.lastSync?'Dernier import : '+new Date(b.lastSync).toLocaleString('fr-FR'):'Connexion en lecture seule · accès privé');
-  return '<section class="card" style="margin-bottom:16px"><div class="card-head" style="flex-wrap:wrap;margin-bottom:8px"><div><h2>Mes comptes bancaires</h2><p>'+h(status)+'</p></div><div class="row-actions" style="flex-wrap:wrap">'+button('Gérer les comptes','bank-setup','secondary small')+(b.primary||bankReady?button('Actualiser','bank-sync','secondary small'):'')+'</div></div>'+(bankMessage?'<p class="hint" role="status">'+h(bankMessage)+'</p>':'')+(pending?'<div style="margin-top:10px">'+button(pending+' opération'+(pending>1?'s':'')+' à vérifier','bank-review','secondary small')+'</div>':'')+button('Opérations ignorées ('+Object.keys(b.ignored).length+')','bank-archive','secondary small')+(typeof cloudBadge==='function'?cloudBadge():'')+'</section>';
+  return '<section class="card" style="margin-bottom:16px"><div class="card-head" style="flex-wrap:wrap;margin-bottom:8px"><div><h2>Mes comptes bancaires</h2><p>'+h(status)+'</p></div><div class="row-actions" style="flex-wrap:wrap">'+button('Gérer les comptes','bank-setup','secondary small')+(b.primary||bankReady?button('Actualiser','bank-sync','secondary small'):'')+'</div></div>'+(bankMessage?'<p class="hint" role="status">'+h(bankMessage)+'</p>':'')+(pending?'<div style="margin-top:10px">'+button(pending+' opération'+(pending>1?'s':'')+' à vérifier','bank-review','secondary small')+'</div>':'')+button('Opérations ignorées ('+Object.keys(b.ignored).length+')','bank-archive','secondary small')+(typeof payCycle==='function'?bankCheck():'')+(typeof cloudBadge==='function'?cloudBadge():'')+'</section>';
 }
 function bankBalancesCard(){
   const b=bankData(),entries=Object.values(b.balances);
@@ -151,7 +172,7 @@ async function bankManage(){
       (available.length?select('Compte pour les opérations','primary',[['','Aucun (soldes seulement)'],...available.map(a=>[a.id,a.bank+' · '+a.name])],b.primary||'')+field('Importer depuis','from','date',start,'required min="'+min+'" max="'+today()+'"')+'<p class="hint">Les opérations déjà saisies de même montant à quelques jours près seront à vérifier. Les transferts ne sont pas ajoutés sans vérification.</p>':'')+
       '<button type="button" class="text-btn" data-action="bank-lock">Me déconnecter de Joy</button>','Enregistrer');
     onSubmit=fd=>{
-      if(available.length){b.primary=String(fd.get('primary')||'');b.from=String(fd.get('from')||today());b.lastSync=null}
+      if(available.length){delete b.preview;b.primary=String(fd.get('primary')||'');b.from=String(fd.get('from')||today());b.lastSync=null}
       $('#dialog').close();save('Configuration enregistrée');bankSync(true);
     };
   }catch(e){bankMessage=e.message;toast(e.message,true)}
@@ -183,7 +204,7 @@ async function bankDisconnect(bank){
   try{
     await bankRequest('/disconnect',{bank});const b=bankData();
     for(const [id,a] of Object.entries(b.balances))if(a.bank===bank)delete b.balances[id];
-    b.lastSync=null;save('Banque déconnectée');$('#dialog').close();bankManage();
+    delete b.preview;b.lastSync=null;save('Banque déconnectée');$('#dialog').close();bankManage();
   }catch(e){toast(e.message,true)}
 }
 function bankLock(){return vaultLock(true)}
@@ -214,7 +235,7 @@ async function bankSync(force=false){
             b.balances[a.id]={name:a.name,bank:a.bank,amount:data.balance.amount,kind:data.balance.kind,at:data.balance.date||today()};
           }
           if(data.balanceError)errors.push(a.name+' : solde indisponible.');
-          if(transactions){const result=bankImport(data.transactions||[],a.bank+' · '+a.name);imported+=result.imported;reviews+=result.reviews;skipped+=Number(data.skipped)||0}
+          if(transactions){replacePreview(b,a.id,data);const result=bankImport(data.transactions||[],a.bank+' · '+a.name);imported+=result.imported;reviews+=result.reviews;skipped+=Number(data.skipped)||0}
           persist();
         }catch(e){errors.push(a.name+' : '+e.message)}
       }
@@ -234,7 +255,7 @@ function bankReview(archiveId=''){
   dialog('Opération à vérifier · '+entries.length+' restante(s)', '<p><strong>'+h(t.title)+'</strong> · '+(t.direction==='credit'?'+':'−')+money(t.amount)+'</p><p class="hint">'+h(t.date)+' · '+h(t.source)+'</p>'+
     '<p class="hint">'+(matches.length?'Une opération de montant similaire existe déjà. Tu peux l’associer plutôt que la compter deux fois.':'Ce mouvement peut être un transfert entre comptes. Choisis comment le traiter.')+'</p>'+
     (choosePeg?'<p class="hint">Si ce débit correspond au PEG, choisis « Associer ». Joy remplacera la prévision par la date réelle.'+(pegLabel(t)?' Le libellé sera mémorisé pour les prochains mois.':' Ce libellé est trop générique pour une association automatique.')+'</p>':'')+
-    select('Action','decision',[...(choosePeg?[['choose','Choisir une action']]:[]),['new','Importer comme nouvelle opération'],...matches.map(r=>['match:'+r.id,'Associer à '+r.title+' · '+r.date+' · '+r.category]),['transfer',t.direction==='credit'?'Transfert interne · depuis mon épargne':'Transfert interne · vers mon épargne'],['reserve','Réserve de charges · hors budget'],['ignore','Ignorer et archiver']],defaultMatch?'match:'+defaultMatch.id:choosePeg?'choose':'new')+
+    select('Action','decision',[...(choosePeg?[['choose','Choisir une action']]:[]),['new','Importer comme nouvelle opération'],...matches.map(r=>['match:'+r.id,'Associer à '+r.title+' · '+r.date+' · '+r.category]),['transfer',t.direction==='credit'?'Transfert interne · depuis mon épargne':'Transfert interne · vers mon épargne'],...(t.direction==='credit'?[['refund','Remboursement']]:[]),['reserve','Réserve de charges · hors budget'],['ignore','Ignorer et archiver']],defaultMatch?'match:'+defaultMatch.id:choosePeg?'choose':'new')+
     '<fieldset id="review-transfer" style="border:0;padding:0;min-width:0" hidden disabled>'+select(t.direction==='credit'?'Livret débité':'Livret crédité','transferGoal',[['','Compte non suivi ou solde déjà actualisé'],...state.goals.filter(g=>goalGroup(g)==='personal').map(g=>[g.id,g.title])],'')+'<p class="hint">'+(t.direction==='credit'?'Le disponible augmente sans gonfler ton salaire.':'Ce montant est compté comme épargne.')+' Le solde du livret sélectionné sera ajusté si le mouvement est postérieur au dernier relevé.</p></fieldset>'+
     '<fieldset id="review-new" '+(defaultMatch||choosePeg?'hidden disabled':'')+'>'+
     select('Type','type',Object.entries(types),suggested.type)+'<div id="tx-category">'+transactionCategory(suggested.type,suggested.category)+'</div></fieldset>','Valider');
@@ -248,6 +269,8 @@ function bankReview(archiveId=''){
       const incoming=t.direction==='credit';
       bankAdd(t,t.source,{type:incoming?'income':'saving',category:incoming?'Retrait d’épargne':goal?.title||'Autre épargne'});
       const row=state.transactions.at(-1);row.goalId=id;row.internalTransfer=true;
+    }else if(action==='refund'&&t.direction==='credit'){
+      bankAdd(t,t.source,{type:'income',category:'Remboursements'});
     }else if(action==='reserve'){
       bankAdd(t,t.source,{type:t.direction==='credit'?'income':'expense',category:'Virement dépenses fixes'});
       if(t.direction==='debit')state.transactions.at(-1).fundsBills=true;
