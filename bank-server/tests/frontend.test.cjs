@@ -224,3 +224,53 @@ test('ambiguous PEG debits, changed amount and reserve credits never auto-confir
  `,'2027-02-28');
  assert.deepEqual(r,[{imported:0,reviews:4},1,0,'',true]);
 });
+
+const snapshotSetup=`
+ const b=bankData(),account='c'.repeat(64);
+ b.primary=account;
+ const movement=(n,type,category,amount)=>({id:'m'+n,title:category,type,category,amount,date:today(),status:'done',note:'',goalId:''});
+ state.transactions=[movement(1,'income','Salaire',100000),movement(2,'expense','Virement dépenses fixes',9000),movement(3,'income','Virement dépenses fixes',3000)];
+ state.transactions[1].fundsBills=true;
+ const balance=b.balances[account]={bank:'Demo',name:'Test',at:today(),kind:'ITAV',amount:92766};
+ const pending={title:'<shop>',date:today(),amount:1234};
+ replacePreview(b,account,{balance,pendingDebits:[pending]});
+`;
+test('reconciliation distinguishes available cash, reserved budget and booked balance',()=>{
+ const r=run(snapshotSetup+`
+ const c=payCycle(),html=cycleSummary(c);
+ balance.kind='ITBD';balance.amount=94000;
+ const booked=payCycle();
+ balance.amount-=21;
+ globalThis.result=[c.check.delta,c.left,c.reserved,booked.check.delta,payCycle().check.delta,html.includes('&lt;shop&gt;'),bankCard().includes('Écart estimé'),validBackup(state)];
+ `,'2026-03-22');
+ assert.deepEqual(r,[0,89766,10234,0,-21,true,true,true]);
+});
+test('pending snapshot is replaced when booked, expired or disconnected and never enters history',()=>{
+ const r=run(snapshotSetup+`
+ const before=payCycle().left;
+ const count=state.transactions.length;
+ bankImport([{...pending,id:'bank-'+'1'.repeat(64),detail:'',direction:'debit'}],'Test');
+ replacePreview(b,account,{balance,pendingDebits:[]});
+ const after=payCycle();
+ b.primary='d'.repeat(64);
+ globalThis.result=[before,after.left,after.check.delta,pendingLine(after.check),count,state.transactions.length,payCycle().check];
+ `,'2026-03-22');
+ assert.deepEqual(r,[89766,89766,0,'',3,4,null]);
+});
+test('one existing forecast only covers one authorization',()=>{
+ const r=run(snapshotSetup+`
+ state.transactions.push({...movement(4,'expense','Courses',1234),title:pending.title,status:'planned'});
+ replacePreview(b,account,{balance,pendingDebits:[pending,pending]});
+ const c=payCycle();globalThis.result=[c.left,c.check.extra,c.check.rows.map(r=>r.covered)];
+ `,'2026-03-22');
+ assert.deepEqual(r,[88532,1234,[true,false]]);
+});
+test('refund action restores spending money without income or withdrawal',()=>{
+ const r=run(snapshotSetup+`
+ const id='bank-'+'3'.repeat(64),credit={id,title:'Virement',amount:1550,detail:'',direction:'credit',date:today(),source:'Test'};
+ b.review[id]=credit;bankReview();
+ const fd=new FormData();fd.set('decision','refund');const before=payCycle().left;onSubmit(fd);
+ const c=payCycle();globalThis.result=[dialogOutput.includes('Remboursement'),c.left-before,c.withdrawn,totals(c.recent).income,totals(c.recent).refunds,validBackup(state)];
+ `,'2026-03-22');
+ assert.deepEqual(r,[true,1550,0,100000,1550,true]);
+});
