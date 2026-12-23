@@ -37,7 +37,7 @@ globalThis.fetch=async (input,opts={})=>{
  if(u.pathname==="/auth"){authState=JSON.parse(opts.body).state;return Response.json({url:providerAuthUrl})}
  if(u.pathname==="/sessions"&&opts.method==="POST")return Response.json({session_id:testSessionId||sid,aspsp:{name:"Crédit Mutuel",country:"FR"},psu_type:"personal",accounts:testAccounts||[{uid,identification_hash:"account-stable-hash",account_id:{iban:"FR7612345678"},name:"Mock Owner",product:"Compte courant",currency:"EUR",cash_account_type:"CACC"}]});
  if(u.pathname.endsWith("/balances"))return Response.json({balances:[{balance_amount:{currency:"EUR",amount:"123.45"},balance_type:"CLBD",reference_date:fakeToday}]});
- if(u.pathname.endsWith("/transactions"))return u.searchParams.has("continuation_key")?Response.json({transactions:[book(),book("reference-two"),{...book("pending"),status:"PDNG"}],continuation_key:null}):Response.json({transactions:[book(),{...book("noid"),entry_reference:null}],continuation_key:"next-page"});
+ if(u.pathname.endsWith("/transactions"))return u.searchParams.has("continuation_key")?Response.json({transactions:[book(),book("reference-two"),{...book("pending"),status:"PDNG"},{...book("pending"),status:"PDNG"},{...book(),status:"PDNG"},{...book("unsettled"),status:"HOLD",entry_reference:null,credit_debit_indicator:"CRDT"},{...book("planned"),status:"SCHD"}],continuation_key:null}):Response.json({transactions:[book(),{...book("noid"),entry_reference:null}],continuation_key:"next-page"});
  if((u.pathname==="/sessions/"+sid||u.pathname==="/sessions/"+testSessionId)&&opts.method==="DELETE")return new Response(null,{status:204});
  throw Error("Unexpected route "+u.pathname);
 };
@@ -127,7 +127,7 @@ test("reject invalid/unauthenticated callback and enforce one-time state; do not
  const info=await (await call("/api/status")).text();assert.doesNotMatch(info,/FR7612345678|Mock Owner|a0000000-0000-4000-8000-00000000000[12]/);
  assert.match(info,/Compte courant/);
 });
-test("sync validates scope/date, paginates, deduplicates, skips pending & unstable IDs; balance only available independently",async()=>{
+test("sync validates scope/date, paginates, deduplicates, separates pending debits & skips unstable IDs; balance only available independently",async()=>{
  const data=await (await call("/api/status")).json(),id=data.connections[0].accounts[0].id;
  assert.equal((await call("/api/sync",{method:"POST",body:{account:"fake",transactions:true,from:fakeToday}})).status,404);
  assert.equal((await call("/api/sync",{method:"POST",body:{account:id,transactions:true,from:"1900-01-01"}})).status,400);
@@ -136,7 +136,7 @@ test("sync validates scope/date, paginates, deduplicates, skips pending & unstab
  assert.equal(balances.balance.amount,12345);assert.deepEqual(balances.transactions,[]);
  assert.equal(providerCalls.filter(c=>c.path.endsWith("/transactions")).length,before);
  const sync=await (await call("/api/sync",{method:"POST",body:{account:id,transactions:true,from:fakeToday}})).json();
- assert.equal(sync.transactions.length,2);assert.equal(sync.skipped,2);assert.equal(sync.transactions[0].amount,1234);assert.deepEqual(sync.transactions.map(t=>t.direction),["debit","debit"]);
+ assert.equal(sync.transactions.length,2);assert.equal(sync.skipped,1);assert.deepEqual(sync.pendingDebits,[{title:"Lidl",date:fakeToday,amount:1234}]);assert.equal(sync.transactions[0].amount,1234);assert.deepEqual(sync.transactions.map(t=>t.direction),["debit","debit"]);
  assert.equal(new Set(sync.transactions.map(t=>t.id)).size,2)
 });
 test("refuse synchronization when a stored consent has an invalid or expired date",async()=>{
