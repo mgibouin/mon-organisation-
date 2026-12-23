@@ -6,8 +6,9 @@ const path=require("node:path");
 const dir=path.join(__dirname,"..","src-public");
 const bank=fs.readFileSync(path.join(dir,"bank-sync.js"),"utf8").split("document.addEventListener('click'")[0];
 const joy=fs.readFileSync(path.join(dir,"joy.js"),"utf8").split("document.addEventListener('click'")[0];
-function run(code){
+function run(code,clock){
  const c=vm.createContext({localStorage:{getItem:()=>null,setItem:()=>{}},document:{querySelector:()=>({close(){},textContent:""})},console,URL,Blob,TextEncoder,FormData,crypto:globalThis.crypto});
+ if(clock)c.Date=class extends Date{constructor(...args){super(...(args.length?args:[clock+'T12:00:00']))}};
  vm.runInContext(bank+"\n"+joy+"\n render=()=>{}; save=()=>{}; toast=()=>{}; dialog=(title,body)=>{globalThis.dialogOutput=body};\n"+code,c);
  return JSON.parse(JSON.stringify(c.result));
 }
@@ -136,4 +137,61 @@ test('styling an existing expense updates the catalog without duplicating the tr
  globalThis.result=[c.color,c.symbol,state.transactions.length,state.transactions[0].amount,validBackup(state)];
  `);
  assert.deepEqual(r,['#ff1234','heart',3,1234,true]);
+});
+
+test('legacy ignored credits can be restored once without counting savings as salary',()=>{
+ const r=run(`
+ const date=today(),id='bank-'+'e'.repeat(64);
+ const item={id,direction:'credit',date,title:'Virement livret',amount:12000,detail:''};
+ state.goals=[{id:'g',title:'Livret',group:'personal',target:0,initial:50000}];
+ state.transactions=[{id:'s',type:'income',title:'Salaire',date,amount:90000,status:'done',category:'Salaire'},
+ {id:'x',type:'expense',title:'Voyage',date,amount:12000,status:'done',category:'Vacances'}];
+ bankData().seen[id]=true;
+ bankImport([item],'Test');
+ const before=payCycle().left;bankReview(id);
+ onSubmit({get:k=>({decision:'transfer',transferGoal:'g'})[k]});
+ bankImport([item],'Test');
+ const cycle=payCycle();
+ globalThis.result=[before,cycle.left,cycle.withdrawn,totals(cycle.recent).income,goalBalance('g'),Object.keys(bankData().ignored).length,validBackup(state)];
+ `);
+ assert.deepEqual(r,[78000,90000,12000,90000,38000,0,true]);
+});
+test('archive excludes matched recurring entries and retains ignored entries across refresh',()=>{
+ const r=run(fixture+`
+ bankReview();onSubmit({get:()=> 'match:manual'});onSubmit({get:()=> 'ignore'});
+ const key='g|'+currentMonth();
+ state.overrides[key]={...state.transactions.shift(),id:key};
+ bankImport(input,'Test');bankArchive();
+ globalThis.result=[Object.keys(bankData().ignored),globalThis.dialogOutput.includes('Réexaminer'),validBackup(state)];
+ `);
+ assert.deepEqual(r,[['bank-'+String(3).padStart(64,'0')],true,true]);
+});
+test('pay cycle savings cross year end, pair a benefit and deposit, carry only realized cash',()=>{
+ const r=run(`
+ const day=today();
+ state.goals=[{id:'g',title:'Livret Jeune',group:'personal',target:0,initial:0}];
+ state.transactions=[{id:'s',title:'Salaire',category:'Salaire',type:'income',status:'done',amount:90000,date:day}];
+ cafPlan();onSubmit({get:k=>({benefit:'85',deposit:'60',goal:'g',carry:'12'})[k]});
+ const first=state.rules[0].start;
+ const c=payCycle();
+ const planned=state.rules.map(x=>x.amount);
+ const due=occurrenceDate(first,5);
+ const before=payCycle(due);
+ for(const row of getRows(first).filter(r=>r.recurring))saveOccurrence(row,{...row,status:'done'},'one');
+ const after=payCycle(due);
+ globalThis.result=[planned,c.carry,before.left,after.left,cycleCarry(occurrenceDate(first,20)),validBackup(state)];
+ `,'2026-12-18');
+ assert.deepEqual(r,[[8500,6000],1200,91200,93700,93700,true]);
+});
+test('a late December plan includes the following early January contributions only once',()=>{
+ const r=run(`
+ state.transactions=[{id:'p',title:'Paie',type:'income',date:'2026-12-18',amount:120000,status:'done',category:'Salaire'}];
+ setupSavings();onSubmit({get:()=> '2026-12-18 10 20 0 0 25 65 15 8'});onSubmit();
+ state.goals.push({id:'j',group:'personal',title:'Livret Jeune',target:0,initial:0});
+ cafPlan();onSubmit({get:k=>({benefit:'95',deposit:'80',carry:'0',goal:'j'})[k]});
+ const html=savingsPage();
+ const c=payCycle(),budget=budgetPage();
+ globalThis.result=[c.start,c.end,c.left,totals(periodRows()).saving,totals(getRows('2026-12')).saving,html.includes('Saisir un achat'),html.includes('Prévu ce cycle'),budget.includes('Mois civil'),validBackup(state)];
+ `,'2026-12-23');
+ assert.deepEqual(r,['2026-12-18','2027-01-20',109500,17000,6500,true,true,true,true]);
 });
