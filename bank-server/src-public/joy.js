@@ -252,9 +252,9 @@ function getRows(m){
 }
 function isWithdrawal(r){return r.type==='income'&&r.category==='Retrait d’épargne'}
 function totals(rows,actual=false){
- const out={income:0,expense:0,saving:0,withdrawn:0};
- for(const r of rows)if(!reserveRow(r)&&(!actual||r.status==='done'))out[isWithdrawal(r)?'withdrawn':r.type]+=r.amount;
- return {...out,left:out.income+out.withdrawn-out.expense-out.saving};
+ const out={income:0,expense:0,saving:0,withdrawn:0,refunds:0};
+ for(const r of rows)if(!reserveRow(r)&&(!actual||r.status==='done'))out[isWithdrawal(r)?'withdrawn':r.type==='income'&&/^remboursements?$/i.test(r.category)?'refunds':r.type]+=r.amount;
+ return {...out,left:out.income+out.withdrawn+out.refunds-out.expense-out.saving};
 }
 function getRule(group,m){return state.rules.find(r=>r.group===group&&r.start<=m&&(!r.end||r.end>=m))}
 function stopRule(group,from){state.rules=state.rules.flatMap(r=>r.group!==group?[r]:r.start>=from?[]:(!r.end||r.end>=from)?[{...r,end:monthShift(from,-1)}]:[r])}
@@ -310,6 +310,40 @@ function setCarry(){
   state.carryAnchor={date:c.start,amount};$('#dialog').close();save('Report enregistré');
  };
 }
+// Rebuild cash from actual movements, not from the free budget. A reserve
+// transfer changes the current account even when it is neutral for the budget.
+function compareBank(entries,carry,start,now,confirmed){
+ const b=state.bank,p=b?.preview;
+ if(!p||!b.primary||p.account!==b.primary||p.day>now)return null;
+ const balance=p.hasBalance?b.balances?.[b.primary]:null;
+ const available=['ITAV','CLAV'].includes(balance?.kind);
+ const comparable=p.day===now&&balance&&balance.at===now;
+ const anchored=!!(confirmed&&state.carryAnchor&&state.carryAnchor.date<=start);
+ const actualRows=entries.filter(r=>r.status==='done'&&!r.estimated&&r.date<=now);
+ const cash=actualRows.reduce((n,r)=>n+(r.type==='income'?r.amount:-r.amount),carry);
+ const candidates=entries.filter(r=>r.type!=='income'&&!r.bankId&&!reserveRow(r));
+ const rows=p.rows.filter(t=>t.date>=start&&t.date<=now).map(t=>{
+   // Consume at most one matching forecast or manual entry per authorization.
+   const i=candidates.findIndex(r=>r.amount===t.amount&&
+    (isPegPlan(r)?monthOf(r.date)===monthOf(t.date):Math.abs(Date.parse(r.date)-Date.parse(t.date))<=3*86400000)&&
+    (r.title.trim().toLowerCase()===t.title.trim().toLowerCase()||
+     (isPegPlan(r)&&(b.pegMatch?.title===t.title.trim().toLowerCase()||/\b(peg|amundi|la poste)\b/i.test(t.title)))||
+     (r.scheduled&&/trade republic/i.test(r.title)&&/trade republic/i.test(t.title))));
+   const match=i<0?null:candidates.splice(i,1)[0];
+   return {...t,covered:!!match,inCash:!!match&&actualRows.includes(match)};
+ });
+ const extra=rows.reduce((n,r)=>n+(r.covered?0:r.amount),0);
+ const expected=cash+(available?-rows.reduce((n,r)=>n+(r.inCash?0:r.amount),0):rows.reduce((n,r)=>n+(r.inCash?r.amount:0),0));
+ return {rows,extra,expected,day:p.day,actual:balance?.amount,available,anchored,review:!!Object.keys(b.review||{}).length,
+  delta:comparable?balance.amount-expected:null};
+}
+function pendingLine(check){
+ if(!check?.rows.length)return '';
+ const rows=check.rows;
+ return '<details class="hint" style="margin:10px 0"><summary style="cursor:pointer;padding:6px 0">'+rows.length+' paiement'+(rows.length>1?'s':'')+' en attente · '+money(rows.reduce((n,r)=>n+r.amount,0))+'</summary>'+
+ rows.map(r=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:6px 0"><span style="overflow-wrap:anywhere">'+h(r.title)+' · '+h(dateName(r.date))+(r.covered?' · déjà prévu':'')+'</span><strong style="white-space:nowrap">−'+money(r.amount)+'</strong></div>').join('')+
+ '<small>Déjà pris en compte dans le disponible. Dernier relevé du '+h(dateName(check.day))+'.</small></details>';
+}
 function payCycle(now=today()){
  const current=monthOf(now),previous=monthShift(current,-1);
  const all=[previous,current,monthShift(current,1)].flatMap(getRows).sort((a,b)=>a.date.localeCompare(b.date));
@@ -321,7 +355,7 @@ function payCycle(now=today()){
  const remaining=days(now,end);
  const cycle=rows.filter(r=>r.date>=start&&(r.date<end||r.date<=now));
  const recent=cycle.filter(r=>r.status==='done'&&r.date<=now).reverse();
- const paid=totals(recent),spent=paid.expense+paid.saving;
+ const paid=totals(recent),spent=Math.max(0,paid.expense+paid.saving-paid.refunds);
  const due=cycle.filter(r=>r.type!=='income'&&(r.status!=='done'||r.date>now));
  const entries=all.filter(r=>r.date>=start&&(r.date<end||r.date<=now));
  // Funding and reimbursements are internal transfers. Only hold the unallocated
@@ -331,10 +365,11 @@ function payCycle(now=today()){
  const extra=Math.max(0,fund-allocated);
  // A paired savings plan is funded by its incoming benefit, not by the current pay.
  const waiting=due.filter(r=>r.cafLink&&cycle.some(t=>t.group===r.cafLink&&t.type==='income'&&monthOf(t.date)===monthOf(r.date)&&(t.status!=='done'||t.date>now)));
- const reserved=due.reduce((sum,r)=>sum+(waiting.includes(r)?0:r.amount),extra);
  const carry=salary?cycleCarry(start):0;
- const left=carry+paid.income+paid.withdrawn-spent-reserved;
- return {entries,carry,withdrawn:paid.withdrawn,waiting,fund,extra,start,end,remaining,confirmed:!!salary,spent,reserved,left,recent,due,
+ const check=compareBank(entries,carry,start,now,!!salary);
+ const reserved=due.reduce((sum,r)=>sum+(waiting.includes(r)?0:r.amount),extra)+(check?.extra||0);
+ const left=carry+paid.left-reserved;
+ return {entries,check,carry,withdrawn:paid.withdrawn,waiting,fund,extra,start,end,remaining,confirmed:!!salary,spent,reserved,left,recent,due,
   daily:remaining>0?Math.round(Math.max(0,left)/remaining):null,
   delay:due.length?days(now,due[0].date):null};
 }
@@ -342,6 +377,7 @@ function cycleSummary(c){
  const items=[['Dépensé',c.spent,'#3958ef'],['À venir',c.reserved,'#ffb137'],['Disponible',Math.max(0,c.left),'#f32670']];
  const note=!c.confirmed?'Aucun salaire identifié. Estimation du 20 au 19. Classe ta paie dans « Salaire ».':c.remaining<=0?'Paie attendue. Le cycle se poursuivra jusqu’au prochain salaire.':'';
  return '<div class="joy-sum"><div class="joy-caption">Disponible jusqu’à la paie</div><strong class="joy-total">'+money(c.left)+'</strong><div class="joy-between"><b>'+(c.daily===null?'En attente': '≈ '+money(c.daily)+' / jour')+'</b><span>Paie prévue le '+h(dateName(c.end))+'</span></div>'+
+ pendingLine(c.check)+
  (c.carry?'<p class="hint">Report inclus · '+money(c.carry)+'</p>':'')+
  (c.withdrawn?'<p class="hint">Dont '+money(c.withdrawn)+' issus de ton épargne, hors revenus</p>':'')+
  (c.waiting.length?'<p class="hint">Versement au livret en attente de la CAF · hors disponible</p>':'')+
@@ -434,9 +470,11 @@ function kpi(label,icon,val,real,cls){return '<div class="card kpi"><div class="
 function summary(rows){
  const a=totals(rows),b=totals(rows,true);
  const carry=civil?0:payCycle().carry;
- a.left+=carry-(civil?0:payCycle().extra);b.left+=carry;
+ const cycle=civil?null:payCycle();
+ const provision=cycle?.check?.extra||0;
+ a.left+=carry-(cycle?.extra||0)-provision;b.left+=carry;
  return '<div class="hero"><div><div class="description">Reste à vivre prévisionnel</div><div class="big" '+(a.left<0?'style="color:#ffb5bb"':'')+'>'+money(a.left)+'</div><div class="description" style="margin-top:7px">Après dépenses et épargne prévues'+(carry?' · Report '+money(carry):'')+(a.withdrawn?' · Retraits d’épargne '+money(a.withdrawn):'')+'</div></div><div class="hero-right"><div class="description">Solde réalisé du mois</div><strong '+(b.left<0?'style="color:#ffb5bb"':'')+'>'+money(b.left)+'</strong><div class="description" style="margin-top:4px">'+(rows.some(r=>r.estimated)?'Échéances estimées incluses':'Opérations confirmées')+'</div></div></div>'
- +'<div class="kpis">'+kpi('Revenus','↗',a.income,b.income,'green')+kpi('Dépenses','↘',a.expense,b.expense,'red')+kpi('Épargne','◇',a.saving,b.saving,'')+'</div>';
+ +'<div class="kpis">'+kpi('Revenus','↗',a.income,b.income,'green')+kpi('Dépenses','↘',a.expense-a.refunds,b.expense-b.refunds,'red')+kpi('Épargne','◇',a.saving,b.saving,'')+'</div>';
 }
 function budgetVisuals(rows){
  const a=totals(rows,true), groups=Object.create(null);rows.filter(r=>!reserveRow(r)&&r.type==='expense'&&r.status==='done').forEach(r=>groups[r.category]=(groups[r.category]||0)+r.amount);
@@ -444,7 +482,7 @@ function budgetVisuals(rows){
  const ring='<div class="spending-ring" style="background:'+(segments.length?'conic-gradient('+segments.join(',')+')':'#f1e8e7')+'"><div class="ring-inner"><small>Dépensé</small><strong>'+money(a.expense)+'</strong></div></div>';
  const legends=cats.map(([n,v])=>'<div class="spending-item"><span class="color-dot" style="background:'+categoryColor('expense',n)+'"></span><span>'+h(n)+'</span><strong>'+money(v)+'</strong></div>').join('');
  const limits=Object.entries(state.limits).filter(([_,v])=>v>0);const budgetRows=[...new Set([...limits.map(([n])=>n),...cats.map(([n])=>n)])].map(n=>{let val=groups[n]||0,limit=Object.hasOwn(state.limits,n)?state.limits[n]:0,max=limit||Math.max(a.expense,1),over=limit&&val>limit;return '<div class="budget-bucket"><div class="category-row"><div class="category-name"><span class="color-dot" style="background:'+categoryColor('expense',n)+'"></span><strong>'+h(n)+'</strong></div><span class="amount-small '+(over?'negative':'')+'">'+money(val)+(limit?' / '+money(limit):'')+'</span></div><div class="progress-track"><div style="width:'+Math.min(100,val/max*100)+'%;background:'+(over?'#b3414b':categoryColor('expense',n))+'"></div></div>'+(limit?'<small class="'+(over?'negative':'')+'">'+(over?'Dépassé de '+money(val-limit):money(limit-val)+' restant')+'</small>':'')+'</div>'}).join('');
- return '<div class="content-grid modern-grid"><section class="card"><div class="card-head"><div><h2>Mes dépenses</h2><p>Par catégorie · opérations réalisées</p></div>'+button('Catégories','categories','secondary small')+'</div><div class="spending-layout">'+ring+'<div class="spending-list">'+(legends||'<p class="hint">Tes dépenses apparaîtront ici.</p>')+'</div></div></section><section class="card"><div class="card-head"><div><h2>Mes budgets</h2><p>Montants réalisés ce mois-ci</p></div>'+button('Plafonds','limits','secondary small')+'</div>'+(budgetRows||empty('Aucun budget fixé','Crée des plafonds pour suivre tes dépenses.','limits','Définir un budget'))+'</section></div>';
+ return '<div class="content-grid modern-grid"><section class="card"><div class="card-head"><div><h2>Mes dépenses</h2><p>Par catégorie · avant remboursements</p></div>'+button('Catégories','categories','secondary small')+'</div><div class="spending-layout">'+ring+'<div class="spending-list">'+(legends||'<p class="hint">Tes dépenses apparaîtront ici.</p>')+'</div></div></section><section class="card"><div class="card-head"><div><h2>Mes budgets</h2><p>Montants réalisés ce mois-ci</p></div>'+button('Plafonds','limits','secondary small')+'</div>'+(budgetRows||empty('Aucun budget fixé','Crée des plafonds pour suivre tes dépenses.','limits','Définir un budget'))+'</section></div>';
 }
 function txAmount(t){return (t.type==='income'?'+':'−')+money(t.amount)}
 function txTable(rows){
@@ -455,9 +493,9 @@ function txTable(rows){
  +(shown.length?'<div class="table-wrap"><table><thead><tr><th>Libellé</th><th>Date</th><th>Montant</th><th>Statut</th><th></th></tr></thead><tbody>'+shown.map(r=>'<tr><td><span style="display:flex;align-items:center;gap:12px;line-height:1.4">'+(badges.get(r.type+'|'+r.category)||'')+'<span style="min-width:0;overflow-wrap:anywhere"><span class="tx-label">'+h(r.title)+'</span><span class="tx-sub">'+h(r.category)+(reserveRow(r)?' · Hors budget':'')+' · '+h(dateName(r.date))+(r.recurring?' · Mensuel':'')+(r.bankId?' · Banque':'')+(r.note?' · '+h(r.note):'')+'</span></span></span></td><td>'+h(dateName(r.date))+'</td><td class="amount-small '+(r.type==='income'?'positive':r.type==='saving'?'':'negative')+'">'+txAmount(r)+'</td><td><button class="pill '+(r.status==='done'?'done':'warn')+'" data-action="status" data-id="'+h(r.id)+'" title="Changer le statut">'+(r.estimated?'Estimé':r.status==='done'?'Réalisé':'Prévu')+'</button></td><td><div class="row-actions"><button data-action="status" data-id="'+h(r.id)+'" class="edit-symbol" aria-label="Changer le statut de '+h(r.title)+'">'+(r.status==='done'?'✓':'○')+'</button><button data-action="edit" data-id="'+h(r.id)+'" aria-label="Modifier '+h(r.title)+'"><span class="edit-label">Modifier</span><span class="edit-symbol">⋯</span></button></div></td></tr>').join('')+'</tbody></table></div>':'<div class="table-empty">'+empty(rows.length?'Aucun résultat':'Ton budget commence ici',rows.length?'Essaie un autre filtre.':'Ajoute tes revenus, ton loyer ou une première dépense.',rows.length?'':'add','Ajouter une opération')+'</div>')+'</section>'
 }
 function recurringView(){let rules=activeRules(month);return '<section class="card"><div class="card-head"><div><h2>Automatisations mensuelles</h2><p>Chaque règle crée une opération prévue à la date choisie.</p></div>'+button('+ Règle','add-rule','')+'</div><div class="section-list">'+(rules.length?rules.map(r=>'<div class="card rule-card"><div class="rule-info"><div class="rule-title">'+h(r.title)+'</div><p>'+h(types[r.type])+' · '+h(r.category)+' · le '+r.day+' de chaque mois</p><p>Depuis '+h(monthName(r.start))+(r.end?' · jusqu’à '+h(monthName(r.end)):'')+'</p></div><strong class="amount-small">'+money(r.amount)+'</strong><div class="row-actions"><button data-action="edit-rule" data-id="'+h(r.id)+'">Modifier</button><button data-action="stop-rule" data-id="'+h(r.id)+'">Arrêter</button></div></div>').join(''):empty('Pas encore de règle','Programme ton salaire, ton loyer ou un virement vers l’épargne.','add-rule','Créer une règle'))+'</div><p class="hint">Les opérations mensuelles sont prévues, pas confirmées. Tu peux modifier ou supprimer une occurrence sans changer les autres mois.</p></section>'}
-function yearView(){const y=month.slice(0,4);let series=Array.from({length:12},(_,i)=>{let m=y+'-'+String(i+1).padStart(2,'0'); return {m,...totals(getRows(m),true)}});
+function yearView(){const y=month.slice(0,4);let series=Array.from({length:12},(_,i)=>{let m=y+'-'+String(i+1).padStart(2,'0'); return {m,...totals(getRows(m),true)}}).map(r=>({...r,expense:r.expense-r.refunds}));
  let sum=series.reduce((a,r)=>({income:a.income+r.income,expense:a.expense+r.expense,saving:a.saving+r.saving,left:a.left+r.left}),{income:0,expense:0,saving:0,left:0}), max=Math.max(1,...series.flatMap(r=>[r.income,r.expense+r.saving]));
- return '<div class="kpis">'+kpi('Revenus','↗',sum.income,sum.income,'green')+kpi('Dépenses','↘',sum.expense,sum.expense,'red')+kpi('Épargne','◇',sum.saving,sum.saving,'')+'</div><section class="card"><div class="card-head"><div><h2>Évolution '+y+'</h2><p>Les opérations réalisées uniquement</p></div><div class="row-actions"><button data-action="year-prev">‹ '+(Number(y)-1)+'</button><button data-action="year-next">'+(Number(y)+1)+' ›</button></div></div><div class="legend" style="margin-top:0"><div><span class="color-dot" style="background:#91b79d"></span>Revenus</div><div><span class="color-dot" style="background:#ce94ae"></span>Dépenses + épargne</div></div><div class="year-bars">'+series.map(r=>'<div class="year-bar" title="'+h(monthName(r.m)+' : '+money(r.income)+' / '+money(r.expense+r.saving))+'"><div class="bar-pair"><div style="height:'+r.income/max*100+'%;background:#91b79d"></div><div style="height:'+(r.expense+r.saving)/max*100+'%;background:#ce94ae"></div></div><span>'+h(monthName(r.m).slice(0,3))+'</span></div>').join('')+'</div><div class="table-wrap annual-table"><table><thead><tr><th>Mois</th><th>Revenus</th><th>Dépenses</th><th>Épargne</th><th>Solde</th></tr></thead><tbody>'+series.map(r=>'<tr><td><button class="text-btn" data-action="go-month" data-month="'+r.m+'">'+h(monthName(r.m))+'</button></td><td>'+money(r.income)+'</td><td>'+money(r.expense)+'</td><td>'+money(r.saving)+'</td><td class="'+(r.left<0?'negative':'positive')+'">'+money(r.left)+'</td></tr>').join('')+'</tbody></table></div></section>'}
+ return '<div class="kpis">'+kpi('Revenus','↗',sum.income,sum.income,'green')+kpi('Dépenses','↘',sum.expense,sum.expense,'red')+kpi('Épargne','◇',sum.saving,sum.saving,'')+'</div><section class="card"><div class="card-head"><div><h2>Évolution '+y+'</h2><p>Les opérations réalisées uniquement</p></div><div class="row-actions"><button data-action="year-prev">‹ '+(Number(y)-1)+'</button><button data-action="year-next">'+(Number(y)+1)+' ›</button></div></div><div class="legend" style="margin-top:0"><div><span class="color-dot" style="background:#91b79d"></span>Revenus</div><div><span class="color-dot" style="background:#ce94ae"></span>Dépenses + épargne</div></div><div class="year-bars">'+series.map(r=>'<div class="year-bar" title="'+h(monthName(r.m)+' : '+money(r.income)+' / '+money(r.expense+r.saving))+'"><div class="bar-pair"><div style="height:'+r.income/max*100+'%;background:#91b79d"></div><div style="height:'+Math.max(0,r.expense+r.saving)/max*100+'%;background:#ce94ae"></div></div><span>'+h(monthName(r.m).slice(0,3))+'</span></div>').join('')+'</div><div class="table-wrap annual-table"><table><thead><tr><th>Mois</th><th>Revenus</th><th>Dépenses</th><th>Épargne</th><th>Solde</th></tr></thead><tbody>'+series.map(r=>'<tr><td><button class="text-btn" data-action="go-month" data-month="'+r.m+'">'+h(monthName(r.m))+'</button></td><td>'+money(r.income)+'</td><td>'+money(r.expense)+'</td><td>'+money(r.saving)+'</td><td class="'+(r.left<0?'negative':'positive')+'">'+money(r.left)+'</td></tr>').join('')+'</tbody></table></div></section>'}
 function bankFold(){
  if(typeof bankCard!=='function')return '';
  const n=Object.keys(state.bank?.review||{}).length;
