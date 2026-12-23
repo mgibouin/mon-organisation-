@@ -3,7 +3,7 @@ let bankBusy=false,bankMessage='',bankRemote=[],bankReady=false,bankMode='SANDBO
 function bankData(){
   if(!state.bank||typeof state.bank!=='object'||Array.isArray(state.bank))state.bank={};
   const b=state.bank;
-  for(const key of ['seen','learned','review','balances'])if(!b[key]||typeof b[key]!=='object'||Array.isArray(b[key]))b[key]={};
+  for(const key of ['seen','learned','review','balances','ignored'])if(!b[key]||typeof b[key]!=='object'||Array.isArray(b[key]))b[key]={};
   return b;
 }
 async function bankRequest(path,data){
@@ -58,6 +58,7 @@ function validateBankBackup(b){
     (b.from===undefined||/^\d{4}-\d{2}-\d{2}$/.test(b.from))&&ts(b.lastSync)&&ts(b.lastAttempt)&&
     obj(b.seen,(k,v)=>bid(k)&&v===true)&&
     obj(b.learned,(k,v)=>/^(debit|credit)\|[a-z ]{0,100}$/.test(k)&&v&&['income','expense','saving'].includes(v.type)&&txt(v.category,120)&&txt(v.goalId||'',150),10000)&&
+    obj(b.ignored,(k,v)=>bid(k)&&bankValidTx(v)&&v.id===k&&txt(v.source,250),10000)&&
     obj(b.review,(k,v)=>bid(k)&&bankValidTx(v)&&v.id===k&&txt(v.source,250),10000)&&
     obj(b.balances,(k,v)=>aid(k)&&v&&txt(v.bank,120)&&txt(v.name,120)&&Number.isSafeInteger(v.amount)&&Math.abs(v.amount)<=1000000000000&&['CLBD','ITBD','CLAV','ITAV'].includes(v.kind)&&txt(v.at,10),200);
 }
@@ -75,12 +76,26 @@ function bankAdd(t,source,choice){
   state.transactions.push({id:t.id,type:cat.type,amount:t.amount,date:t.date,title:t.title,category:cat.category,note:'',goalId,status:'done',bankId:t.id,bankSource:source,bankMerchant:bankMerchant(t)});
   b.seen[t.id]=true;delete b.review[t.id];
 }
+function hasBankEntry(id){
+ return state.transactions.some(x=>x.id===id||x.bankId===id)||Object.values(state.overrides).some(x=>x?.bankId===id);
+}
+function bankArchive(){
+ const rows=Object.values(bankData().ignored).sort((a,b)=>b.date.localeCompare(a.date));
+ dialog('Opérations ignorées','<p class="hint">Hors budget. Les anciennes opérations ignorées ou supprimées peuvent réapparaître après Actualiser si la banque les renvoie. Vérifie les doublons avant de les reprendre.</p>'+
+ (rows.map(t=>'<p><strong>'+h(t.title)+' · '+(t.direction==='credit'?'+':'−')+money(t.amount)+'</strong><br>'+h(t.date)+(t.recovered?' · Ancienne opération à identifier':'')+'</p><button type="button" class="btn secondary small" data-action="bank-reopen" data-id="'+h(t.id)+'">Réexaminer</button>').join('')||'<p>Aucune opération archivée.</p>'),'Fermer');
+ onSubmit=()=>$('#dialog').close();
+}
 function bankImport(transactions,source){
   const b=bankData();let imported=0,reviews=0;
   for(const t of transactions){
-    if(!bankValidTx(t)||Object.hasOwn(b.seen,t.id)||Object.hasOwn(b.review,t.id)||state.transactions.some(x=>x.id===t.id||x.bankId===t.id))continue;
-    const matches=bankNearby(t), learned=Object.hasOwn(b.learned,bankMerchant(t));
-    if(matches.length||(!learned&&bankIsTransfer(t))){b.review[t.id]={...t,source};reviews++}
+    if(!bankValidTx(t)||Object.hasOwn(b.review,t.id)||Object.hasOwn(b.ignored,t.id)||hasBankEntry(t.id))continue;
+    if(Object.hasOwn(b.seen,t.id)){
+      // Legacy ignored and deleted entries shared one marker. Never reimport automatically.
+      if(Object.keys(b.ignored).length<10000)b.ignored[t.id]={...t,source,recovered:true};
+      continue;
+    }
+    const matches=bankNearby(t);
+    if(matches.length||bankIsTransfer(t)){b.review[t.id]={...t,source};reviews++}
     else{bankAdd(t,source);imported++}
   }
   return {imported,reviews};
@@ -89,7 +104,7 @@ function bankCard(){
   if(bankBlocked)return '<section class="card" style="margin-bottom:16px"><h2>Mes comptes bancaires</h2><p class="hint">Espace privé en préparation · connexion bancaire réelle désactivée. Ne saisis aucune donnée réelle pour ces tests.</p></section>';
   const b=bankData(),pending=Object.keys(b.review).length;
   const status=(bankMode==='SANDBOX'?'Mode test · données fictives · ':'')+(bankBusy?'Synchronisation en cours…':b.lastSync?'Dernier import : '+new Date(b.lastSync).toLocaleString('fr-FR'):'Connexion en lecture seule · accès privé');
-  return '<section class="card" style="margin-bottom:16px"><div class="card-head" style="flex-wrap:wrap;margin-bottom:8px"><div><h2>Mes comptes bancaires</h2><p>'+h(status)+'</p></div><div class="row-actions" style="flex-wrap:wrap">'+button('Gérer les comptes','bank-setup','secondary small')+(b.primary||bankReady?button('Actualiser','bank-sync','secondary small'):'')+'</div></div>'+(bankMessage?'<p class="hint" role="status">'+h(bankMessage)+'</p>':'')+(pending?'<div style="margin-top:10px">'+button(pending+' opération'+(pending>1?'s':'')+' à vérifier','bank-review','secondary small')+'</div>':'')+(typeof cloudBadge==='function'?cloudBadge():'')+'</section>';
+  return '<section class="card" style="margin-bottom:16px"><div class="card-head" style="flex-wrap:wrap;margin-bottom:8px"><div><h2>Mes comptes bancaires</h2><p>'+h(status)+'</p></div><div class="row-actions" style="flex-wrap:wrap">'+button('Gérer les comptes','bank-setup','secondary small')+(b.primary||bankReady?button('Actualiser','bank-sync','secondary small'):'')+'</div></div>'+(bankMessage?'<p class="hint" role="status">'+h(bankMessage)+'</p>':'')+(pending?'<div style="margin-top:10px">'+button(pending+' opération'+(pending>1?'s':'')+' à vérifier','bank-review','secondary small')+'</div>':'')+button('Opérations ignorées ('+Object.keys(b.ignored).length+')','bank-archive','secondary small')+(typeof cloudBadge==='function'?cloudBadge():'')+'</section>';
 }
 function bankBalancesCard(){
   const b=bankData(),entries=Object.values(b.balances);
@@ -187,30 +202,45 @@ async function bankSync(force=false){
   }catch(e){bankMessage=e.message;toast(e.message,true)}
   finally{bankBusy=false;render()}
 }
-function bankReview(){
-  const entries=Object.values(bankData().review);
+function bankReview(archiveId=''){
+  const entries=archiveId?[bankData().ignored[archiveId]].filter(Boolean):Object.values(bankData().review);
   if(!entries.length){toast('Rien à vérifier');return}
   const t=entries.sort((a,b)=>a.date.localeCompare(b.date))[0], matches=bankNearby(t), suggested=bankCategorize(t);
   dialog('Opération à vérifier · '+entries.length+' restante(s)', '<p><strong>'+h(t.title)+'</strong> · '+(t.direction==='credit'?'+':'−')+money(t.amount)+'</p><p class="hint">'+h(t.date)+' · '+h(t.source)+'</p>'+
     '<p class="hint">'+(matches.length?'Une opération de montant similaire existe déjà. Tu peux l’associer plutôt que la compter deux fois.':'Ce mouvement peut être un transfert entre comptes. Choisis comment le traiter.')+'</p>'+
-    select('Action','decision',[['new','Importer comme nouvelle opération'],...matches.map(r=>['match:'+r.id,'Associer à '+r.title+' · '+r.date+' · '+r.category]),['ignore','Ignorer (transfert interne / doublon)']],matches.length?'match:'+matches[0].id:'new')+
+    select('Action','decision',[['new','Importer comme nouvelle opération'],...matches.map(r=>['match:'+r.id,'Associer à '+r.title+' · '+r.date+' · '+r.category]),['transfer',t.direction==='credit'?'Transfert interne · depuis mon épargne':'Transfert interne · vers mon épargne'],['reserve','Réserve de charges · hors budget'],['ignore','Ignorer et archiver']],matches.length?'match:'+matches[0].id:'new')+
+    '<fieldset id="review-transfer" style="border:0;padding:0;min-width:0" hidden disabled>'+select(t.direction==='credit'?'Livret débité':'Livret crédité','transferGoal',[['','Compte non suivi ou solde déjà actualisé'],...state.goals.filter(g=>goalGroup(g)==='personal').map(g=>[g.id,g.title])],'')+'<p class="hint">'+(t.direction==='credit'?'Le disponible augmente sans gonfler ton salaire.':'Ce montant est compté comme épargne.')+' Le solde du livret sélectionné sera ajusté si le mouvement est postérieur au dernier relevé.</p></fieldset>'+
     '<fieldset id="review-new" '+(matches.length?'hidden disabled':'')+'>'+
     select('Type','type',Object.entries(types),suggested.type)+'<div id="tx-category">'+transactionCategory(suggested.type,suggested.category)+'</div></fieldset>','Valider');
   onSubmit=fd=>{
     const action=String(fd.get('decision')),b=bankData();
-    if(action==='new'){
+    if((archiveId?b.ignored:b.review)[t.id]!==t||hasBankEntry(t.id))return err('Opération déjà traitée ou modifiée. Ferme et rouvre la liste.');
+    if(action==='transfer'){
+      const id=fd.get('transferGoal')||'',goal=state.goals.find(g=>g.id===id&&goalGroup(g)==='personal');
+      if(id&&!goal)return err('Vérifie le livret sélectionné.');
+      const incoming=t.direction==='credit';
+      bankAdd(t,t.source,{type:incoming?'income':'saving',category:incoming?'Retrait d’épargne':goal?.title||'Autre épargne'});
+      const row=state.transactions.at(-1);row.goalId=id;row.internalTransfer=true;
+    }else if(action==='reserve'){
+      bankAdd(t,t.source,{type:t.direction==='credit'?'income':'expense',category:'Virement dépenses fixes'});
+      if(t.direction==='debit')state.transactions.at(-1).fundsBills=true;
+    }else if(action==='new'){
       const cat=String(fd.get(fd.has('newCategory')?'newCategory':'category')||'').trim(),type=String(fd.get('type'));
       if(!applyTransactionCategory(fd,type,cat))return false;
       const choice={type,category:cat};bankAdd(t,t.source,choice);
-      if(bankNorm(t.title)!=='operation bancaire')b.learned[bankMerchant(t)]=choice;
-    }else if(action==='ignore'){b.seen[t.id]=true;delete b.review[t.id]}
+      if(!bankIsTransfer(t)&&bankNorm(t.title)!=='operation bancaire')b.learned[bankMerchant(t)]=choice;
+    }else if(action==='ignore'){
+      if(!archiveId&&Object.keys(b.ignored).length>=10000)return err('Archive pleine.');
+      b.ignored[t.id]=t;b.seen[t.id]=true;delete b.review[t.id];
+    }
     else if(action.startsWith('match:')){
       const row=bankNearby(t).find(r=>r.id===action.slice(6));
       if(!row)return err('Cette opération a changé. Ferme et recommence.');
       const next={...row,status:'done',bankId:t.id,bankSource:t.source,bankMerchant:bankMerchant(t)};
-      saveOccurrence(row,next,'one');b.seen[t.id]=true;delete b.review[t.id];if(bankNorm(t.title)!=='operation bancaire')b.learned[bankMerchant(t)]={type:row.type,category:row.category,goalId:row.goalId||''}
+      saveOccurrence(row,next,'one');b.seen[t.id]=true;delete b.review[t.id];if(!bankIsTransfer(t)&&bankNorm(t.title)!=='operation bancaire')b.learned[bankMerchant(t)]={type:row.type,category:row.category,goalId:row.goalId||''}
     }else return err('Action inconnue.');
-    $('#dialog').close();save('Opération traitée');if(Object.keys(b.review).length)bankReview();
+    if(action!=='ignore')delete b.ignored[t.id];
+    $('#dialog').close();save('Opération traitée');if(!archiveId&&Object.keys(b.review).length)bankReview();
   };
 }
 let privateCheckBusy=false;
@@ -246,6 +276,8 @@ document.addEventListener('click',e=>{
     case 'bank-setup':bankManage();break;
     case 'bank-connect':bankConnect();break;
     case 'bank-sync':bankSync(true);break;
+    case 'bank-archive':bankArchive();break;
+    case 'bank-reopen':bankReview(btn.dataset.id);break;
     case 'bank-review':bankReview();break;
     case 'bank-lock':bankLock();break;
     case 'bank-disconnect':bankDisconnect(btn.dataset.bank);break;
