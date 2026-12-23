@@ -56,6 +56,7 @@ function validateBankBackup(b){
   const ts=v=>v===undefined||v===null||(txt(v,35)&&Number.isFinite(Date.parse(v)));
   return (b.primary===undefined||b.primary===''||aid(b.primary))&&
     (b.from===undefined||/^\d{4}-\d{2}-\d{2}$/.test(b.from))&&ts(b.lastSync)&&ts(b.lastAttempt)&&
+    (b.pegMatch===undefined||(b.pegMatch&&txt(b.pegMatch.title,120)&&txt(b.pegMatch.group,150)&&txt(b.pegMatch.goalId,150)&&txt(b.pegMatch.account,64)&&Number.isSafeInteger(b.pegMatch.amount)&&b.pegMatch.amount>0))&&
     obj(b.seen,(k,v)=>bid(k)&&v===true)&&
     obj(b.learned,(k,v)=>/^(debit|credit)\|[a-z ]{0,100}$/.test(k)&&v&&['income','expense','saving'].includes(v.type)&&txt(v.category,120)&&txt(v.goalId||'',150),10000)&&
     obj(b.ignored,(k,v)=>bid(k)&&bankValidTx(v)&&v.id===k&&txt(v.source,250),10000)&&
@@ -63,10 +64,23 @@ function validateBankBackup(b){
     obj(b.balances,(k,v)=>aid(k)&&v&&txt(v.bank,120)&&txt(v.name,120)&&Number.isSafeInteger(v.amount)&&Math.abs(v.amount)<=1000000000000&&['CLBD','ITBD','CLAV','ITAV'].includes(v.kind)&&txt(v.at,10),200);
 }
 function bankValidTx(t){return t&&/^bank-[a-f0-9]{64}$/.test(t.id)&&/^\d{4}-\d{2}-\d{2}$/.test(t.date)&&Number.isFinite(Date.parse(t.date))&&new Date(t.date).toISOString().slice(0,10)===t.date&&Number.isSafeInteger(t.amount)&&t.amount>0&&t.amount<=1000000000000&&['debit','credit'].includes(t.direction)&&typeof t.title==='string'&&t.title.length<=120&&typeof t.detail==='string'&&t.detail.length<=200}
+// Preserve digits and punctuation. The general merchant key discards references.
+function pegLabel(t){
+ const title=t.title.trim().replace(/\s+/g,' ').toLowerCase();
+ const words=bankNorm(title).split(' ').filter(w=>!['vir','virement','prelevement','prlv','sepa','paiement','operation','bancaire','carte','debit','transfert','recurrent','de','du','le','la','en','faveur','epargne','livret','compte'].includes(w));
+ return words.some(w=>w.length>=3)?title:'';
+}
+function pegConfirm(row,t,source){
+ const b=bankData(),title=pegLabel(t);
+ const next={...row,status:'done',estimated:false,date:t.date,bankId:t.id,bankSource:source,bankMerchant:bankMerchant(t)};
+ saveOccurrence(row,next,'one');
+ b.seen[t.id]=true;delete b.review[t.id];
+ if(title)b.pegMatch={title,amount:t.amount,account:b.primary||'',goalId:row.goalId,group:row.group};
+}
 function bankNearby(t){
   let d=new Date(t.date+'T12:00:00'),rows=[];
   for(const m of new Set([monthShift(monthOf(t.date),-1),monthOf(t.date),monthShift(monthOf(t.date),1)]))rows.push(...getRows(m));
-  return rows.filter(r=>!r.bankId&&r.amount===t.amount&&(t.direction==='credit'?r.type==='income':['saving','expense'].includes(r.type))&&Math.abs(new Date(r.date+'T12:00:00')-d)<=3*86400000);
+  return rows.filter(r=>!r.bankId&&r.amount===t.amount&&(t.direction==='credit'?r.type==='income':['saving','expense'].includes(r.type))&&(isPegPlan(r)?monthOf(r.date)===monthOf(t.date):Math.abs(new Date(r.date+'T12:00:00')-d)<=3*86400000));
 }
 function bankIsTransfer(t){
   return /\b(virement|transfer|transfert|vir|sepa recu|epargne|livret|pea|peg)\b/.test(bankNorm(t.title+' '+t.detail));
@@ -95,7 +109,16 @@ function bankImport(transactions,source){
       continue;
     }
     const matches=bankNearby(t);
-    if(matches.length||bankIsTransfer(t)){b.review[t.id]={...t,source};reviews++}
+    const peg=b.pegMatch;
+    const known=t.direction==='debit'&&peg&&peg.title===pegLabel(t);
+    if(known&&matches.length===1&&isPegPlan(matches[0])&&matches[0].status==='planned'&&
+       matches[0].group===peg.group&&matches[0].goalId===peg.goalId&&peg.account===(b.primary||'')&&
+       peg.amount===t.amount&&t.date<=today()){
+      const ambiguous=[...transactions,...Object.values(b.review),...Object.values(b.ignored)].some(other=>
+       bankValidTx(other)&&other.id!==t.id&&other.direction==='debit'&&monthOf(other.date)===monthOf(t.date)&&pegLabel(other)===peg.title);
+      if(!ambiguous){pegConfirm(matches[0],t,source);imported++;continue}
+    }
+    if(known||matches.length||bankIsTransfer(t)){b.review[t.id]={...t,source};reviews++}
     else{bankAdd(t,source);imported++}
   }
   return {imported,reviews};
@@ -206,15 +229,19 @@ function bankReview(archiveId=''){
   const entries=archiveId?[bankData().ignored[archiveId]].filter(Boolean):Object.values(bankData().review);
   if(!entries.length){toast('Rien à vérifier');return}
   const t=entries.sort((a,b)=>a.date.localeCompare(b.date))[0], matches=bankNearby(t), suggested=bankCategorize(t);
+  const defaultMatch=matches.length===1&&!isPegPlan(matches[0])?matches[0]:null;
+  const choosePeg=matches.some(isPegPlan);
   dialog('Opération à vérifier · '+entries.length+' restante(s)', '<p><strong>'+h(t.title)+'</strong> · '+(t.direction==='credit'?'+':'−')+money(t.amount)+'</p><p class="hint">'+h(t.date)+' · '+h(t.source)+'</p>'+
     '<p class="hint">'+(matches.length?'Une opération de montant similaire existe déjà. Tu peux l’associer plutôt que la compter deux fois.':'Ce mouvement peut être un transfert entre comptes. Choisis comment le traiter.')+'</p>'+
-    select('Action','decision',[['new','Importer comme nouvelle opération'],...matches.map(r=>['match:'+r.id,'Associer à '+r.title+' · '+r.date+' · '+r.category]),['transfer',t.direction==='credit'?'Transfert interne · depuis mon épargne':'Transfert interne · vers mon épargne'],['reserve','Réserve de charges · hors budget'],['ignore','Ignorer et archiver']],matches.length?'match:'+matches[0].id:'new')+
+    (choosePeg?'<p class="hint">Si ce débit correspond au PEG, choisis « Associer ». Joy remplacera la prévision par la date réelle.'+(pegLabel(t)?' Le libellé sera mémorisé pour les prochains mois.':' Ce libellé est trop générique pour une association automatique.')+'</p>':'')+
+    select('Action','decision',[...(choosePeg?[['choose','Choisir une action']]:[]),['new','Importer comme nouvelle opération'],...matches.map(r=>['match:'+r.id,'Associer à '+r.title+' · '+r.date+' · '+r.category]),['transfer',t.direction==='credit'?'Transfert interne · depuis mon épargne':'Transfert interne · vers mon épargne'],['reserve','Réserve de charges · hors budget'],['ignore','Ignorer et archiver']],defaultMatch?'match:'+defaultMatch.id:choosePeg?'choose':'new')+
     '<fieldset id="review-transfer" style="border:0;padding:0;min-width:0" hidden disabled>'+select(t.direction==='credit'?'Livret débité':'Livret crédité','transferGoal',[['','Compte non suivi ou solde déjà actualisé'],...state.goals.filter(g=>goalGroup(g)==='personal').map(g=>[g.id,g.title])],'')+'<p class="hint">'+(t.direction==='credit'?'Le disponible augmente sans gonfler ton salaire.':'Ce montant est compté comme épargne.')+' Le solde du livret sélectionné sera ajusté si le mouvement est postérieur au dernier relevé.</p></fieldset>'+
-    '<fieldset id="review-new" '+(matches.length?'hidden disabled':'')+'>'+
+    '<fieldset id="review-new" '+(defaultMatch||choosePeg?'hidden disabled':'')+'>'+
     select('Type','type',Object.entries(types),suggested.type)+'<div id="tx-category">'+transactionCategory(suggested.type,suggested.category)+'</div></fieldset>','Valider');
   onSubmit=fd=>{
     const action=String(fd.get('decision')),b=bankData();
     if((archiveId?b.ignored:b.review)[t.id]!==t||hasBankEntry(t.id))return err('Opération déjà traitée ou modifiée. Ferme et rouvre la liste.');
+    if(action==='choose')return err('Choisis comment traiter ce débit.');
     if(action==='transfer'){
       const id=fd.get('transferGoal')||'',goal=state.goals.find(g=>g.id===id&&goalGroup(g)==='personal');
       if(id&&!goal)return err('Vérifie le livret sélectionné.');
@@ -236,8 +263,11 @@ function bankReview(archiveId=''){
     else if(action.startsWith('match:')){
       const row=bankNearby(t).find(r=>r.id===action.slice(6));
       if(!row)return err('Cette opération a changé. Ferme et recommence.');
+      if(isPegPlan(row))pegConfirm(row,t,t.source);
+      else {
       const next={...row,status:'done',bankId:t.id,bankSource:t.source,bankMerchant:bankMerchant(t)};
       saveOccurrence(row,next,'one');b.seen[t.id]=true;delete b.review[t.id];if(!bankIsTransfer(t)&&bankNorm(t.title)!=='operation bancaire')b.learned[bankMerchant(t)]={type:row.type,category:row.category,goalId:row.goalId||''}
+      }
     }else return err('Action inconnue.');
     if(action!=='ignore')delete b.ignored[t.id];
     $('#dialog').close();save('Opération traitée');if(!archiveId&&Object.keys(b.review).length)bankReview();
@@ -276,6 +306,7 @@ document.addEventListener('click',e=>{
     case 'bank-setup':bankManage();break;
     case 'bank-connect':bankConnect();break;
     case 'bank-sync':bankSync(true);break;
+    case 'bank-peg-forget':delete bankData().pegMatch;save('Association automatique désactivée');break;
     case 'bank-archive':bankArchive();break;
     case 'bank-reopen':bankReview(btn.dataset.id);break;
     case 'bank-review':bankReview();break;
