@@ -81,7 +81,7 @@ export function normalizeTransaction(t,accountId){
   return {id:"bank-"+hash(accountId+"|"+t.entry_reference),date,amount:Math.abs(amount),direction:debit?"debit":"credit",title:clean(party?.name||remittance||t.bank_transaction_code?.description||"Opération bancaire"),detail:clean(remittance,200),mcc:clean(t.merchant_category_code,4)};
 }
 function normalizeBalance(balances){
-  const accepted=["CLBD","ITBD","CLAV","ITAV"];
+  const accepted=["ITBD","ITAV","CLBD","CLAV"];
   const valid=(balances||[]).filter(b=>moneyCents(b.balance_amount)!==null);
   const b=accepted.map(type=>valid.find(x=>x.balance_type===type)).find(Boolean);
   return b?{amount:b.credit_debit_indicator==="DBIT"?-Math.abs(moneyCents(b.balance_amount)):moneyCents(b.balance_amount),kind:b.balance_type,date:dateOK(b.reference_date)?b.reference_date:null}:null;
@@ -249,12 +249,26 @@ export class BankState {
         let balance=null,balanceError=false;
         try{balance=normalizeBalance((await requestApi(env,base+"/balances",{request})).balances)}catch{balanceError=true;}
         if(!body.transactions)return json({balance,balanceError,transactions:[],skipped:0});
+        // A pending debit is only a snapshot. Never give it a permanent ledger ID.
+        const provisional=new Map();
         let continuation, seen=new Set(), items=[],skipped=0, pages=0;
         do{
-          const params=new URLSearchParams({date_from:from,date_to:day(Date.now()),transaction_status:"BOOK"});
+          const params=new URLSearchParams({date_from:from,date_to:day(Date.now())});
           if(continuation)params.set("continuation_key",continuation);
           const data=await requestApi(env,base+"/transactions?"+params,{request});
           for(const raw of data.transactions||[]){
+            if(raw.status==="PDNG"||raw.status==="HOLD"){
+              if(raw.credit_debit_indicator!=="DBIT")continue;
+              const reference=raw.entry_reference||raw.transaction_id;
+              const preview=normalizeTransaction({...raw,status:"BOOK",entry_reference:reference||"preview",booking_date:raw.transaction_date||raw.booking_date||raw.value_date||day(Date.now())},account.id);
+              if(preview&&preview.date>=from&&preview.date<=day(Date.now())){
+                const {date,title,amount}=preview;
+                const key=raw.entry_reference?preview.id:raw.transaction_id?"temp:"+hash(String(raw.transaction_id)):Symbol();
+                provisional.set(key,{date,title,amount});
+              }
+              continue;
+            }
+            if(raw.status!=="BOOK")continue;
             const t=normalizeTransaction(raw,account.id);
             if(!t){skipped++;continue}
             if(t.date<from||seen.has(t.id))continue;
@@ -263,7 +277,8 @@ export class BankState {
           continuation=data.continuation_key;
           if(++pages>=20&&continuation)throw new Fail(409,"Historique trop long : synchronise une période plus courte.");
         }while(continuation);
-        return json({balance,balanceError,transactions:items,skipped});
+        const pendingDebits=Array.from(provisional,([key,value])=>seen.has(key)?null:value).filter(Boolean);
+        return json({balance,balanceError,transactions:items,skipped,pendingDebits});
       }
       if(u.pathname==="/api/disconnect"&&request.method==="POST"){
         const body=await bodyOf(request);
