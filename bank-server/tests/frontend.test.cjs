@@ -195,3 +195,32 @@ test('a late December plan includes the following early January contributions on
  `,'2026-12-23');
  assert.deepEqual(r,['2026-12-18','2027-01-20',109500,17000,6500,true,true,true,true]);
 });
+
+const pegFixture=`
+ state.goals=[{id:'p',group:'la-poste',title:'PEG',initial:0,target:0}];
+ state.rules=[{id:'r',group:'plan',type:'saving',title:'PEG La Poste',category:'PEG',amount:6500,goalId:'p',day:31,scheduled:true,start:'2026-12',end:''}];
+ const debit=(n,date)=>({id:'bank-'+String(n).padStart(64,'0'),direction:'debit',amount:6500,title:'PRLV SEPA Plan Entreprise',detail:'',date});
+ const first=debit(1,'2026-12-24');
+ const before=getRows('2026-12')[0].status;
+ bankImport([first],'Test');bankReview();
+ const offered=globalThis.dialogOutput.includes('Associer à PEG La Poste');
+ onSubmit({get:()=> 'match:plan|2026-12'});
+`;
+test('PEG uses real debit date, learns a specific title and only posts once per calendar month',()=>{
+ const r=run(pegFixture+`
+ const jan=debit(2,'2027-01-26');
+ const result=bankImport([first,jan],'Test');
+ bankImport([jan],'Test');
+ const rows=['2026-12','2027-01','2027-02'].flatMap(getRows);
+ globalThis.result=[before,offered,result,rows.map(r=>[r.date,r.status]),totals(rows,true).saving,pegRows('2027-02').length,validBackup(state)];
+ `,'2027-02-28');
+ assert.deepEqual(r,['planned',true,{imported:1,reviews:0},[['2026-12-24','done'],['2027-01-26','done'],['2027-02-28','planned']],13000,2,true]);
+});
+test('ambiguous PEG debits, changed amount and reserve credits never auto-confirm a plan',()=>{
+ const r=run(pegFixture+`
+ const items=[debit(2,'2027-01-24'),debit(3,'2027-01-26'),{...debit(4,'2027-02-26'),amount:6900},{...debit(5,'2027-02-26'),direction:'credit',title:'VIR LIVRET'}];
+ const result=bankImport(items,'Test');
+ globalThis.result=[result,pegRows('2027-02').length,bankNearby(items[3]).length,pegLabel({...first,title:'PRLV SEPA'}),validBackup(state)];
+ `,'2027-02-28');
+ assert.deepEqual(r,[{imported:0,reviews:4},1,0,'',true]);
+});
