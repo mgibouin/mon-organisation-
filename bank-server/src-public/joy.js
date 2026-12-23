@@ -233,6 +233,9 @@ function tradeEdit(g,index){
 }
 function validOrders(a){return Array.isArray(a)&&a.length<=10000&&a.every(o=>o&&typeof o.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(o.date)&&Number.isSafeInteger(o.amount)&&o.amount>0&&o.amount<=1e12&&Number.isFinite(o.price)&&o.price>=1e-8&&o.price<=1e9)}
 
+function isPegPlan(r){
+ return !!r&&r.type==='saving'&&(r.recurring||r.group)&&!reserveRow(r)&&state.goals.some(g=>g.id===r.goalId&&goalGroup(g)==='la-poste');
+}
 function getRows(m){
  const manual=state.transactions.filter(t=>monthOf(t.date)===m).map(t=>({...t,recurring:false}));
  const rules=state.rules.filter(r=>r.start<=m&&(!r.end||r.end>=m));
@@ -242,7 +245,7 @@ function getRows(m){
   const k=r.group+'|'+m;
   if(Object.hasOwn(state.overrides,k)&&state.overrides[k]===null)continue;
   const over=state.overrides[k];
-  const due=occurrenceDate(m,r.day),estimated=!!r.scheduled&&!over&&due<=today();
+  const due=occurrenceDate(m,r.day),estimated=!!r.scheduled&&!isPegPlan(r)&&!over&&due<=today();
   manual.push({...r,date:due,status:estimated?'done':'planned',...over,estimated,id:k,group:r.group,recurring:true});
  }
  return manual.sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title,'fr'));
@@ -351,7 +354,7 @@ function cycleRows(list,next=false){
   const delta=Math.round((Date.parse(r.date)-Date.parse(today()))/86400000);
   const c=catalog.get(r.type+'|'+r.category)||{symbol:'wallet',color:'#3958ef'};
   const badge=next?{symbol:'calendar',color:'#ff9c00'}:c;
-  const suffix=next?(delta<0?'À confirmer':delta===0?'Aujourd’hui':delta===1?'Demain':'Dans '+delta+' jours'):(r.estimated?'Estimé':'');
+  const suffix=next&&isPegPlan(r)?'Date indicative':next?(delta<0?'À confirmer':delta===0?'Aujourd’hui':delta===1?'Demain':'Dans '+delta+' jours'):(r.estimated?'Estimé':'');
   return '<button class="joy-row" data-action="cycle-edit" data-date="'+h(r.date)+'" data-id="'+h(r.id)+'">'+categoryBadge(badge)+'<span><strong>'+h(r.title)+'</strong><small>'+h(dateName(r.date))+(suffix?' · '+suffix:'')+'</small></span><strong>'+(next?money(r.amount):txAmount(r))+'</strong></button>';
  }).join('');
 }
@@ -470,7 +473,7 @@ function budgetPage(){let rows=periodRows();return header('Mon budget','',(tab==
 function savingSchedule(g,rows){
  const contributions=rows.filter(r=>r.type==='saving'&&r.recurring&&r.goalId===g.id&&!reserveRow(r));
  const lines=contributions.map(r=>{
-  const status=r.estimated?'Estimé':r.status==='done'&&r.date<=today()?'Confirmé':r.date<today()?'À confirmer':'Prévu';
+  const status=isPegPlan(r)&&r.status!=='done'?'Date indicative · débit attendu':r.estimated?'Estimé':r.status==='done'&&r.date<=today()?'Confirmé':r.date<today()?'À confirmer':'Prévu';
   return '<button class="text-btn joy-schedule" data-action="cycle-edit" data-date="'+h(r.date)+'" data-id="'+h(r.id)+'">'+money(r.amount)+' · '+status+' le '+h(dateName(r.date))+'</button>';
  });
  const dates=new Set();
@@ -485,10 +488,14 @@ function savingSchedule(g,rows){
   }
  }
  for(const r of next){
-  if(!contributions.some(x=>x.id===r.id))lines.push('<div class="joy-schedule">Prochain versement · '+money(r.amount)+' le '+h(dateName(r.date))+'</div>');
+  if(!contributions.some(x=>x.id===r.id))lines.push('<div class="joy-schedule">Prochain versement · '+money(r.amount)+(isPegPlan(r)?' · date indicative ':' le ')+h(dateName(r.date))+'</div>');
  }
  if(!lines.length)return '<p class="hint">Aucun versement mensuel programmé.</p>';
- return '<div class="hint">Versements mensuels</div>'+lines.join('');
+ const peg=goalGroup(g)==='la-poste',linked=state.bank?.pegMatch?.goalId===g.id;
+ return '<div class="hint">Versements mensuels</div>'+lines.join('')+(peg?
+  '<p class="hint">'+(linked?'Libellé reconnu · même montant et même compte. Le solde suit la date du débit bancaire.':'À la première importation, associe le débit à ton PEG pour reconnaître les suivants.')+'</p>'+
+  (linked?button('Oublier le libellé','bank-peg-forget','secondary small'):''):'');
+
 }
 function cafPlan(){
  const goals=state.goals.filter(g=>goalGroup(g)==='personal');
@@ -542,7 +549,7 @@ function savingsPage(){
  const unassigned=rows.filter(r=>!reserveRow(r)&&r.type==='saving'&&(!r.goalId||!state.goals.some(g=>g.id===r.goalId))).reduce((sum,r)=>sum+r.amount,0);
  return header('Mon épargne','',periodPicker()+button('+ Compte','add-goal',''))
   +'<div class="saving-metrics">'+[['◇',civil?'Prévu ce mois-ci':'Prévu ce cycle',a.saving],['✓','Épargne à date',b.saving],['↑','Total suivi',total]].map(([symbol,label,value])=>'<div class="saving-metric"><span aria-hidden="true">'+symbol+'</span><b>'+label+'</b><strong>'+money(value)+'</strong></div>').join('')+'</div>'
-  +'<details id="auto-fold" class="joy-fold" '+($('#auto-fold')?.open?'open':'')+'><summary>Versements automatiques</summary>'+(state.goals.some(g=>g.flowing)?'<p>PEA et PEG · échéances estimées jusqu’à confirmation bancaire. Gère les montants dans Budget → Récurrences.</p>':button('Configurer PEA et PEG','setup-savings',''))+'<p class="hint">Gère ta réserve dans Budget → Ma paie → Ma réserve de charges.</p></details>'
+  +'<details id="auto-fold" class="joy-fold" '+($('#auto-fold')?.open?'open':'')+'><summary>Versements automatiques</summary>'+(state.goals.some(g=>g.flowing)?'<p>PEA estimé à échéance. PEG réservé au budget et ajouté à l’épargne après confirmation. Gère les montants dans Budget → Récurrences.</p>':button('Configurer PEA et PEG','setup-savings',''))+'<p class="hint">Gère ta réserve dans Budget → Ma paie → Ma réserve de charges.</p></details>'
   +button('CAF et Livret Jeune','caf-plan','secondary small')
   +'<div class="saving-groups">'+groups+'</div>'
   +(unassigned?'<div class="notice savings-note"><span>'+money(unassigned)+' de virements sur cette période ne sont associés à aucun compte. Pour les catégoriser, modifie ces opérations dans le budget et sélectionne le compte associé.</span>'+button('Voir le budget','nav','secondary small','data-page="budget"')+'</div>':'')
@@ -635,7 +642,7 @@ function openTransaction(row=null,opts={}){
      if(row.originalCategory)t.originalCategory=row.originalCategory;
     }
    }
-   if(row&&(row.internalTransfer||isWithdrawal(t)||reserveRow(row)||reserveRow(t))){
+   if(row&&(isPegPlan(row)||row.internalTransfer||isWithdrawal(t)||reserveRow(row)||reserveRow(t))){
     for(const key of ['bankMerchant','bankId','bankSource'])if(row[key])t[key]=row[key];
    }else if(row&&typeof bankLearn==='function')bankLearn(row,t);
   let m=monthOf(t.date);
